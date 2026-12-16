@@ -1,0 +1,33 @@
+# Copyright 2021 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/fidl/fidl.gni")
+
+fidl("fuchsia.ui.composition") {
+  sdk_category = "partner"
+  stable = true
+  sdk_area = "UI"
+
+  sources = [
+    "allocator.fidl",
+    "flatland.fidl",
+    "overview.fidl",
+    "screen_capture.fidl",
+    "screenshot.fidl",
+    "trusted_flatland_factory.fidl",
+  ]
+
+  public_deps = [
+    "//sdk/fidl/fuchsia.io",
+    "//sdk/fidl/fuchsia.math",
+    "//sdk/fidl/fuchsia.scenic.scheduling",
+    "//sdk/fidl/fuchsia.sysmem",
+    "//sdk/fidl/fuchsia.sysmem2",
+    "//sdk/fidl/fuchsia.ui.pointer",
+    "//sdk/fidl/fuchsia.ui.views",
+    "//zircon/vdso/zx",
+  ]
+
+  enable_hlcpp = true
+}

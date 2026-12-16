@@ -1,0 +1,39 @@
+[
+    {
+        "node": "pwm",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.hardware.pwm.Service": "fuchsia.hardware.pwm.Service.ZirconTransport"
+                }
+            }
+        ]
+    },
+    {
+        "node": "gpio-init",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.BIND_INIT_STEP": "fuchsia.gpio.BIND_INIT_STEP.GPIO"
+                }
+            }
+        ]
+    },
+    {
+        "node": "gpio-bt",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.hardware.gpio.Service": "fuchsia.hardware.gpio.Service.ZirconTransport",
+                    "fuchsia.gpio.FUNCTION": "fuchsia.gpio.FUNCTION.BT_REG_ON"
+                }
+            }
+        ]
+    }
+]

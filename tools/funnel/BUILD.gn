@@ -1,0 +1,17 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Host SSH funnel depended on deleted ffx. Not used by qemu virt.
+group("funnel") {
+}
+
+group("tests") {
+  testonly = true
+}
+
+group("funnel_sdk") {
+}
+
+group("host") {
+}

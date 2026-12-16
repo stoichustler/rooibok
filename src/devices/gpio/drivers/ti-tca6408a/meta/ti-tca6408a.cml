@@ -1,0 +1,39 @@
+// Copyright 2022 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    include: [
+        "inspect/client.shard.cml",
+        "syslog/client.shard.cml",
+    ],
+    program: {
+        runner: "driver",
+        binary: "driver/ti-tca6408a.so",
+        bind: "meta/bind/ti-tca6408a-bind.bindbc",
+        colocate: "false",
+        default_dispatcher_opts: [ "allow_sync_calls" ],
+    },
+    capabilities: [
+        { service: "fuchsia.hardware.pinimpl.Service" },
+        { service: "fuchsia.hardware.pinimpl.Metadata" },
+        { service: "fuchsia.scheduler.RoleName" },
+    ],
+    use: [
+        { service: "fuchsia.hardware.i2c.Service" },
+        { service: "fuchsia.hardware.platform.device.Service" },
+    ],
+    expose: [
+        {
+            service: "fuchsia.hardware.pinimpl.Service",
+            from: "self",
+        },
+        {
+            service: "fuchsia.hardware.pinimpl.Metadata",
+            from: "self",
+        },
+        {
+            service: "fuchsia.scheduler.RoleName",
+            from: "self",
+        },
+    ],
+}

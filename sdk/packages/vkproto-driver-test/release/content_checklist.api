@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "content": {
+    "files": {
+      "meta/vkproto-driver-test-child.cm": {
+        "hash": "9f9c97f5c608fd671388d10c0e73c007e7a8db0150112b2ef20cb57f43d20b2a"
+      }
+    }
+  }
+}

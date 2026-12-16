@@ -1,0 +1,267 @@
+// Copyright 2019 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include "src/devices/usb/drivers/usb-virtual-bus/usb-virtual-bus.h"
+
+#include <assert.h>
+#include <lib/driver/component/cpp/driver_export.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <variant>
+
+#include <bind/fuchsia/cpp/bind.h>
+#include <bind/fuchsia/test/platform/cpp/bind.h>
+#include <fbl/alloc_checker.h>
+#include <fbl/auto_lock.h>
+#include <usb/usb.h>
+
+namespace usb_virtual_bus {
+
+const uint32_t kDeviceSlotId = 0;
+const uint32_t kDeviceHubId = 0;
+const fuchsia_hardware_usb_descriptor::UsbSpeed kDeviceSpeed =
+    fuchsia_hardware_usb_descriptor::UsbSpeed::kHigh;
+
+template <typename T>
+zx::result<std::unique_ptr<T>> UsbVirtualBus::CreateChild() {
+  fbl::AllocChecker ac;
+  auto child = fbl::make_unique_checked<T>(&ac, this);
+  if (!ac.check()) {
+    return zx::error(ZX_ERR_NO_MEMORY);
+  }
+
+  {
+    zx::result result = outgoing()->AddService<typename T::Service>(child->GetInstanceHandler());
+    if (result.is_error()) {
+      FDF_LOG(ERROR, "Failed to add service %s", result.status_string());
+      return result.take_error();
+    }
+  }
+
+  {
+    zx::result result =
+        child->compat_server().Initialize(incoming(), outgoing(), node_name(), T::kName.c_str(),
+                                          compat::ForwardMetadata::None(), child->GetBanjoConfig());
+    if (result.is_error()) {
+      return result.take_error();
+    }
+  }
+
+  std::vector offers = child->compat_server().CreateOffers2();
+  offers.push_back(fdf::MakeOffer2<typename T::Service>());
+  auto properties = T::GetProperties();
+  properties.push_back(fdf::MakeProperty(bind_fuchsia::PLATFORM_DEV_VID,
+                                         bind_fuchsia_test_platform::BIND_PLATFORM_DEV_VID_TEST));
+  properties.push_back(fdf::MakeProperty(bind_fuchsia::PLATFORM_DEV_PID,
+                                         bind_fuchsia_test_platform::BIND_PLATFORM_DEV_PID_USB));
+
+  {
+    zx::result result = AddChild(T::kName.c_str(), properties, offers);
+    if (result.is_error()) {
+      FDF_LOG(ERROR, "Failed to add child: %s", result.status_string());
+      return result.take_error();
+    }
+    child->controller().Bind(std::move(*result));
+  }
+  return zx::ok(std::move(child));
+}
+
+template <typename T>
+zx::result<> UsbVirtualBus::RemoveChild(std::unique_ptr<T>& child) {
+  if (!child) {
+    return zx::ok();
+  }
+
+  if (child->controller()) {
+    auto result = child->controller()->Remove();
+    if (!result.ok()) {
+      FDF_LOG(ERROR, "Failed to remove child: %s", result.FormatDescription().c_str());
+      return zx::error(result.status());
+    }
+    removed_ = true;
+  }
+  return zx::ok();
+}
+
+void UsbVirtualBus::Serve(fidl::ServerEnd<fuchsia_hardware_usb_virtual_bus::Bus> request) {
+  bindings_.AddBinding(fdf::Dispatcher::GetCurrent()->async_dispatcher(), std::move(request), this,
+                       fidl::kIgnoreBindingClosure);
+}
+
+zx::result<> UsbVirtualBus::Start() {
+  zx::result connector = devfs_connector_.Bind(fdf::Dispatcher::GetCurrent()->async_dispatcher());
+  if (connector.is_error()) {
+    FDF_LOG(ERROR, "Error creating devfs node");
+    return connector.take_error();
+  }
+
+  fuchsia_driver_framework::DevfsAddArgs devfs_args{
+      {.connector = std::move(connector.value()),
+       .class_name = "usb-virtual-bus",
+       .connector_supports = fuchsia_device_fs::ConnectionType::kController}};
+
+  zx::result child = AddOwnedChild(kName, devfs_args);
+  if (child.is_error()) {
+    FDF_LOG(ERROR, "Failed to add child %s", child.status_string());
+    return child.take_error();
+  }
+  child_ = std::move(*child);
+  return zx::ok();
+}
+
+void UsbVirtualBus::SetConnected(bool connected) {
+  if (connected && (connected_ == ConnectedState::kDisconnected)) {
+    if (dci_intf_.is_valid()) {
+      connected_ = ConnectedState::kConnecting;
+      dci_intf_->SetConnected(true).Then(
+          [](fidl::Result<fuchsia_hardware_usb_dci::UsbDciInterface::SetConnected>& result) {
+            if (result.is_error()) {
+              FDF_LOG(ERROR, "Failed to set connected");
+            }
+          });
+    }
+  } else if (!connected && (connected_ != ConnectedState::kDisconnected)) {
+    connected_ = ConnectedState::kDisconnected;
+    for (auto& ep : eps_) {
+      ep.host_.CommonCancelAll();
+      ep.device_.CommonCancelAll();
+    }
+    if (hci_intf_.is_valid()) {
+      hci_intf_->RemoveDevice(kDeviceSlotId)
+          .Then([](fidl::Result<fuchsia_hardware_usb_hci::UsbHciInterface::RemoveDevice>& result) {
+            if (result.is_error()) {
+              FDF_LOG(ERROR, "Failed to remove device");
+            }
+          });
+    }
+    if (dci_intf_.is_valid()) {
+      dci_intf_->SetConnected(false).Then(
+          [](fidl::Result<fuchsia_hardware_usb_dci::UsbDciInterface::SetConnected>& result) {
+            if (result.is_error()) {
+              FDF_LOG(ERROR, "Failed to set connected");
+            }
+          });
+    }
+  }
+}
+
+void UsbVirtualBus::FinishConnect() {
+  connected_ = ConnectedState::kConnected;
+  if (!hci_intf_.is_valid()) {
+    return;
+  }
+  hci_intf_->AddDevice({kDeviceSlotId, kDeviceHubId, kDeviceSpeed})
+      .Then([](fidl::Result<fuchsia_hardware_usb_hci::UsbHciInterface::AddDevice>& result) {
+        if (result.is_error()) {
+          FDF_LOG(ERROR, "Failed to add device");
+        }
+      });
+}
+
+void UsbVirtualBus::PrepareStop(fdf::PrepareStopCompleter completer) {
+  zx_status_t status = Disable();
+  if (status != ZX_OK) {
+    completer(zx::error(status));
+    return;
+  }
+  completer(zx::ok());
+}
+
+zx::result<> UsbVirtualBus::SetBusInterface(
+    fidl::ClientEnd<fuchsia_hardware_usb_hci::UsbHciInterface> client_end) {
+  if (hci_intf_.is_valid()) {
+    return zx::error(ZX_ERR_ALREADY_BOUND);
+  }
+
+  hci_intf_.Bind(std::move(client_end), fdf::Dispatcher::GetCurrent()->async_dispatcher());
+
+  if (connected_ == ConnectedState::kConnected) {
+    hci_intf_->AddDevice({kDeviceSlotId, kDeviceHubId, kDeviceSpeed})
+        .Then([](fidl::Result<fuchsia_hardware_usb_hci::UsbHciInterface::AddDevice>& result) {
+          if (result.is_error()) {
+            FDF_LOG(ERROR, "Failed to add device");
+          }
+        });
+  }
+  return zx::ok();
+}
+
+zx::result<> UsbVirtualBus::SetDciInterface(
+    fidl::ClientEnd<fuchsia_hardware_usb_dci::UsbDciInterface> client_end) {
+  if (dci_intf_.is_valid()) {
+    return zx::error(ZX_ERR_ALREADY_BOUND);
+  }
+
+  dci_intf_.Bind(std::move(client_end), fdf::Dispatcher::GetCurrent()->async_dispatcher());
+  return zx::ok();
+}
+
+void UsbVirtualBus::Enable(EnableCompleter::Sync& completer) {
+  if (host_ == nullptr) {
+    zx::result result = CreateChild<UsbVirtualHost>();
+    if (result.is_error()) {
+      FDF_LOG(ERROR, "Failed to create host %s", result.status_string());
+      completer.Reply(result.error_value());
+      return;
+    }
+    host_ = std::move(*result);
+  }
+  if (device_ == nullptr) {
+    zx::result result = CreateChild<UsbVirtualDevice>();
+    if (result.is_error()) {
+      FDF_LOG(ERROR, "Failed to create device %s", result.status_string());
+      completer.Reply(result.error_value());
+      return;
+    }
+    device_ = std::move(*result);
+  }
+
+  completer.Reply(ZX_OK);
+}
+
+void UsbVirtualBus::Disable(DisableCompleter::Sync& completer) { completer.Reply(Disable()); }
+
+zx_status_t UsbVirtualBus::Disable() {
+  SetConnected(false);
+  hci_intf_ = {};
+  dci_intf_ = {};
+  zx::result host_result = RemoveChild(host_);
+  if (host_result.is_error()) {
+    FDF_LOG(ERROR, "Failed to remove host %s", host_result.status_string());
+    // Continue despite failure.
+  }
+  zx::result device_result = RemoveChild(device_);
+  if (host_result.is_error()) {
+    FDF_LOG(ERROR, "Failed to remove device %s", device_result.status_string());
+    // Continue despite failure.
+  }
+  return host_result.is_error() ? host_result.error_value() : device_result.status_value();
+}
+
+void UsbVirtualBus::Connect(ConnectCompleter::Sync& completer) {
+  if (host_ == nullptr || device_ == nullptr) {
+    completer.Reply(ZX_ERR_BAD_STATE);
+    return;
+  }
+
+  SetConnected(true);
+  completer.Reply(ZX_OK);
+}
+
+void UsbVirtualBus::Disconnect(DisconnectCompleter::Sync& completer) {
+  if (host_ == nullptr || device_ == nullptr) {
+    completer.Reply(ZX_ERR_BAD_STATE);
+    return;
+  }
+
+  SetConnected(false);
+  completer.Reply(ZX_OK);
+}
+
+}  // namespace usb_virtual_bus
+
+FUCHSIA_DRIVER_EXPORT(usb_virtual_bus::UsbVirtualBus);

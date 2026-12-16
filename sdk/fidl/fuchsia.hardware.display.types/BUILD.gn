@@ -1,0 +1,25 @@
+# Copyright 2023 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/fidl/fidl.gni")
+
+fidl("fuchsia.hardware.display.types") {
+  sdk_area = "Graphics"
+
+  contains_drivers = true
+
+  sources = [
+    "config.fidl",
+    "display.fidl",
+    "image.fidl",
+    "layer.fidl",
+    "mode.fidl",
+    "overview.fidl",
+    "power-mode.fidl",
+  ]
+  public_deps = [
+    "//sdk/fidl/fuchsia.images2",
+    "//sdk/fidl/fuchsia.math",
+  ]
+}

@@ -1,0 +1,15 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/host.gni")
+import("//build/rust/rustc_library.gni")
+
+assert(is_host, "Assembly libraries are host-only")
+
+rustc_library("lib") {
+  name = "ffx_config"
+  edition = "2021"
+  sources = [ "src/lib.rs" ]
+  deps = [ "//third_party/rust_crates:anyhow" ]
+}

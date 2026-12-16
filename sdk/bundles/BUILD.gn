@@ -1,0 +1,26 @@
+# Copyright 2019 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Packages added to the universe set complementing SDK images.
+group("tools") {
+  testonly = true
+  public_deps = [ ":core-tools" ]
+}
+
+group("core-tools") {
+  testonly = true
+  public_deps = [ "//src/sys/pkg/bin/far" ]
+}
+
+group("host_tools") {
+  testonly = true
+  public_deps = [
+    "//src/performance/trace2json($host_toolchain)",
+    "//src/sys/pkg/bin/far:host($host_toolchain)",
+    "//tools/check-licenses:host($host_toolchain)",
+    "//tools/fidl/fidlmerge:host",
+    "//tools/fidl/gidl:host",
+    "//tools/whereiscl:host($host_toolchain)",
+  ]
+}

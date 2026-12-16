@@ -1,0 +1,48 @@
+/dts-v1/;
+
+/ {
+	description = "Momentum TFA+LK FIT for QEMU virt";
+	#address-cells = <1>;
+
+	images {
+		firmware {
+			description = "TFA BL31";
+			data = /incbin/("../../out/qemu/lk/bl31.bin");
+			type = "firmware";
+			os = "arm-trusted-firmware";
+			arch = "arm64";
+			compression = "none";
+			load = <0x0e090000>;
+			entry = <0x0e090000>;
+		};
+		tee {
+			description = "LK BL32 (Trusty)";
+			data = /incbin/("../../out/qemu/lk/lk-tee.bin");
+			type = "firmware";
+			os = "tee";
+			arch = "arm64";
+			compression = "none";
+			load = <0x0e100000>;
+			entry = <0x0e100000>;
+		};
+		uboot {
+			description = "LK BL33";
+			data = /incbin/("../../out/qemu/lk/lk.bin");
+			type = "firmware";
+			os = "U-Boot";
+			arch = "arm64";
+			compression = "none";
+			load = <0x60000000>;
+			entry = <0x60000000>;
+		};
+	};
+
+	configurations {
+		default = "conf";
+		conf {
+			description = "qemu";
+			firmware = "firmware";
+			loadables = "tee", "uboot";
+		};
+	};
+};

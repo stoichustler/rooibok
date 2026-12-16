@@ -1,0 +1,39 @@
+# Copyright 2020 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/rust/rustc_test.gni")
+
+rustc_test("stressor-bin") {
+  name = "blobfs_stressor"
+  edition = "2024"
+  source_root = "main.rs"
+  testonly = true
+
+  deps = [
+    "//sdk/fidl/fuchsia.device:fuchsia.device_rust",
+    "//sdk/fidl/fuchsia.io:fuchsia.io_rust",
+    "//sdk/rust/zx",
+    "//src/lib/diagnostics/log/rust",
+    "//src/lib/fuchsia-async",
+    "//src/lib/fuchsia-component",
+    "//src/storage/lib/fs_management/rust:fs_management",
+    "//src/storage/stress-tests/utils",
+    "//src/sys/lib/stress-test",
+    "//src/sys/pkg/lib/fuchsia-merkle",
+    "//third_party/rust_crates:argh",
+    "//third_party/rust_crates:async-trait",
+    "//third_party/rust_crates:futures",
+    "//third_party/rust_crates:log",
+    "//third_party/rust_crates:rand",
+  ]
+
+  sources = [
+    "blob_actor.rs",
+    "deletion_actor.rs",
+    "environment.rs",
+    "instance_actor.rs",
+    "main.rs",
+    "read_actor.rs",
+  ]
+}

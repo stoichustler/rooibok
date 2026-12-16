@@ -1,0 +1,28 @@
+// Copyright 2023 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    include: [
+        "driver_component/driver.shard.cml",
+        "syslog/client.shard.cml",
+    ],
+    program: {
+        runner: "driver",
+        binary: "driver/fake_battery.so",
+        bind: "meta/bind/fake_battery_driver.bindbc",
+    },
+    capabilities: [
+        {
+            protocol: [ "fuchsia.power.battery.BatteryInfoProvider" ],
+        },
+        {
+            service: [ "fuchsia.power.battery.InfoService" ],
+        },
+    ],
+    expose: [
+        {
+            service: "fuchsia.power.battery.InfoService",
+            from: 'self',
+        },
+    ],
+}

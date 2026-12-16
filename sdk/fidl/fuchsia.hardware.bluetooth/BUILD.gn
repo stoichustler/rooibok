@@ -1,0 +1,24 @@
+# Copyright 2019 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/fidl/fidl.gni")
+
+fidl("fuchsia.hardware.bluetooth") {
+  sdk_category = "partner"
+  sdk_area = "Bluetooth"
+  stable = true
+  sources = [
+    "emulator.fidl",
+    "hci.fidl",
+    "overview.fidl",
+    "vendor.fidl",
+    "virtual.fidl",
+  ]
+
+  public_deps = [
+    "//sdk/fidl/fuchsia.bluetooth",
+    "//sdk/fidl/fuchsia.bluetooth.bredr",
+    "//zircon/vdso/zx",
+  ]
+}

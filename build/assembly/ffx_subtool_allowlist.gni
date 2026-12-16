@@ -1,0 +1,7 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Empty after src/developer/ffx was removed.
+ffx_subtool_fidl_allowlist = []
+ffx_subtool_fidl_partner_unstable_allowlist = []

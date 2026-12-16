@@ -1,0 +1,13 @@
+# Rooibok QEMU arm64 board: virtio net/block/console, no GPU/display.
+
+has_board = true
+target_cpu = "arm64"
+
+board_configuration_label = "//boards/rooibok-qemu-arm64"
+bazel_product_bundle_board = "qemu-arm64"
+
+board_name = "qemu-arm64"
+add_qemu_to_build_archives = true
+board_is_emu = true
+
+partitions_config_label = "//boards/partitions:qemu-arm64"

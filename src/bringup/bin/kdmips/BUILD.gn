@@ -1,0 +1,24 @@
+# Copyright 2026 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/bootfs_files_for_assembly.gni")
+
+executable("kdmips") {
+  sources = [
+    "dhry_1.c",
+    "dhry_2.c",
+  ]
+  deps = [ "//zircon/system/ulib/zx" ]
+  defines = [ "REG=register" ]
+  configs -= [ "//build/config:default_optimize" ]
+  configs += [ "//build/config:optimize_speed" ]
+  cflags = [
+    "-Wno-strict-prototypes",
+    "-Wno-conversion",
+  ]
+}
+
+bootfs_files_for_assembly("bootfs") {
+  deps = [ ":kdmips" ]
+}

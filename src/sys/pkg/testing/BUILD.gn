@@ -1,0 +1,27 @@
+# Copyright 2019 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+if (is_fuchsia) {
+  group("hermetic_tests") {
+    testonly = true
+    public_deps = [
+      "blobfs-ramdisk:hermetic_tests",
+      "mock-boot-arguments:hermetic_tests",
+      "mock-crash-reporter:hermetic_tests",
+      "mock-health-verification:hermetic_tests",
+      "mock-installer:hermetic_tests",
+      "mock-metrics:hermetic_tests",
+      "mock-omaha-server:hermetic_tests",
+      "mock-paver:hermetic_tests",
+      "mock-reboot:hermetic_tests",
+      "mock-resolver:hermetic_tests",
+      "mock-space:hermetic_tests",
+    ]
+  }
+}
+
+group("all_tests") {
+  testonly = true
+  public_deps = [ ":hermetic_tests($target_toolchain)" ]
+}

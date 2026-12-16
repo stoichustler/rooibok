@@ -1,0 +1,16 @@
+[
+    {
+        "device": {
+            "fuchsia.BIND_PROTOCOL": "fuchsia.clock.BIND_PROTOCOL.IMPL"
+        },
+        "expected": "match",
+        "name": "Success"
+    },
+    {
+        "device": {
+            "fuchsia.hardware.clock.Service": "fuchsia.hardware.clock.Service.ZirconTransport"
+        },
+        "expected": "abort",
+        "name": "BadProtocol"
+    }
+]

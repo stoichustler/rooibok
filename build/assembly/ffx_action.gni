@@ -1,0 +1,46 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/compiled_action.gni")
+
+# Stand-in for the deleted //src/developer/ffx/build/ffx_action.gni.
+# Product assembly now runs the in-tree assembly host tool instead of ffx.
+template("ffx_action") {
+  compiled_action(target_name) {
+    forward_variables_from(invoker,
+                           "*",
+                           [
+                             "ffx_tool",
+                             "ffx_tool_output_name",
+                             "args",
+                           ])
+    tool = "//build/assembly/tools/assembly:assembly"
+    tool_output_name = "assembly"
+    args = []
+    if (defined(invoker.args)) {
+      # Drop leftover `ffx --config ... assembly` prefixes. `assembly` is the
+      # old ffx plugin name, not a host-tool subcommand.
+      skip = true
+      foreach(arg, invoker.args) {
+        if (skip) {
+          if (arg == "assembly") {
+            # drop
+          } else if (arg == "product" || arg == "create-system" ||
+                     arg == "create-old" || arg == "size-check" ||
+                     arg == "create-update") {
+            skip = false
+            args += [ arg ]
+          }
+        } else {
+          args += [ arg ]
+        }
+      }
+    }
+    not_needed(invoker,
+               [
+                 "ffx_tool",
+                 "ffx_tool_output_name",
+               ])
+  }
+}

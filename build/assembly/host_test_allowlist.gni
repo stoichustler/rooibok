@@ -1,0 +1,2 @@
+# Empty after src/testing was removed.
+host_test_fidl_allowlist = []

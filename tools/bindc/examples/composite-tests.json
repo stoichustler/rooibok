@@ -1,0 +1,42 @@
+[
+    {
+        "node": "pci",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.hardware.pci.Service": "fuchsia.hardware.pci.Service.ZirconTransport"
+                }
+            },
+            {
+                "name": "Abort pci",
+                "expected": "abort",
+                "device": {
+                    "fuchsia.hardware.tee.Service": "fuchsia.hardware.tee.Service.ZirconTransport"
+                }
+            }
+        ]
+    },
+    {
+        "node": "tee",
+        "tests": [
+            {
+                "name": "Match tee",
+                "expected": "match",
+                "device": {
+                    "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.platform.BIND_PLATFORM_DEV_VID.GENERIC",
+                    "fuchsia.hardware.tee.Service": "fuchsia.hardware.tee.Service.ZirconTransport"
+                }
+            },
+            {
+                "name": "Abort tee",
+                "expected": "abort",
+                "device": {
+                    "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.platform.BIND_PLATFORM_DEV_VID.QEMU",
+                    "fuchsia.hardware.tee.Service": "fuchsia.hardware.tee.Service.ZirconTransport"
+                }
+            }
+        ]
+    }
+]

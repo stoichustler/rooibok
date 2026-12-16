@@ -1,0 +1,201 @@
+# Copyright 2020 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/components.gni")
+import("//build/cpp/sdk_shared_library.gni")
+import("//build/cpp/sdk_source_set.gni")
+import("//build/cpp/sdk_static_library.gni")
+import("//build/test.gni")
+
+if (is_fuchsia) {
+  target_type = "sdk_source_set"
+} else {
+  # Don't ship the host logging library in the SDK.
+  target_type = "source_set"
+
+  # TODO(https://fxbug.dev/42138060): Remove when Mac links OK against this.
+  if ((current_toolchain == "//build/toolchain:host_x64" && host_os == "mac") ||
+      (current_toolchain == "//build/toolchain:host_arm64" &&
+       host_os == "mac")) {
+    target_type = "static_library"
+  }
+}
+
+target(target_type, "cpp") {
+  public_deps = [
+    "//sdk/lib/fit-promise",
+    "//zircon/system/ulib/zx",
+  ]
+
+  sources = [
+    "log_level.h",
+    "log_message_impl.cc",
+    "log_message_impl.h",
+    "log_settings.h",
+    "macros.h",
+  ]
+
+  if (is_fuchsia) {
+    category = "partner"
+    stable = true
+    sdk_name = "syslog_cpp"
+
+    include_base = "//sdk"
+
+    sources += [
+      "log_settings_internal.h",
+      "logging_backend_fuchsia.cc",
+    ]
+
+    sdk_headers_for_internal_use = [ "log_settings_internal.h" ]
+
+    deps = [
+      "//sdk/fidl/fuchsia.logger:fuchsia.logger_cpp",
+      "//sdk/lib/async:async-cpp",
+      "//sdk/lib/async-default",
+      "//sdk/lib/async-loop:async-loop-default",
+      "//sdk/lib/component/incoming/cpp",
+    ]
+
+    public_deps += [
+      ":backend_fuchsia_globals",
+      "//sdk/lib/async-loop:async-loop-cpp",
+      "//sdk/lib/syslog/structured_backend",
+    ]
+  } else {
+    sources += [
+      "host/encoder.h",
+      "host/log_buffer.cc",
+      "host/log_buffer.h",
+      "host/logging_backend.cc",
+    ]
+  }
+  public_configs = [ "//sdk/config" ]
+}
+
+sdk_shared_library("backend_fuchsia_globals") {
+  category = "partner"
+  sdk_name = "backend_fuchsia_globals"
+
+  libcxx_linkage = "static"
+
+  public = [ "include/lib/syslog/cpp/logging_backend_fuchsia_globals.h" ]
+
+  sources = [ "logging_backend_fuchsia_globals.cc" ]
+
+  public_deps = [ "//src/zircon/lib/zircon" ]
+
+  deps = [
+    "//sdk/fidl/fuchsia.logger:fuchsia.logger_cpp",
+    "//sdk/lib/syslog/structured_backend",
+  ]
+
+  runtime_deps = [
+    "//sdk/lib/async-default:async-default_sdk",
+    "//sdk/lib/fdio:fdio_sdk",
+  ]
+
+  public_configs = [ ":include" ]
+}
+
+config("include") {
+  visibility = [ ":*" ]
+  include_dirs = [ "include" ]
+}
+
+test("logging_cpp_unittests") {
+  sources = [
+    "host/encoder.h",
+    "log_settings_unittest.cc",
+    "logging_unittest.cc",
+  ]
+  deps = [
+    ":cpp",
+    "//src/lib/fxl",
+    "//src/lib/fxl/test:gtest_main",
+    "//src/lib/uuid",
+    "//third_party/googletest:gmock",
+    "//third_party/googletest:gtest",
+  ]
+  if (is_fuchsia) {
+    deps += [
+      "//sdk/fidl/fuchsia.diagnostics.types:fuchsia.diagnostics.types_cpp",
+      "//sdk/fidl/fuchsia.logger:fuchsia.logger_cpp",
+      "//sdk/lib/async",
+      "//sdk/lib/async:async-cpp",
+      "//sdk/lib/async-loop:async-loop-cpp",
+      "//src/lib/diagnostics/fake-log-sink/cpp",
+      "//src/lib/fsl",
+      "//third_party/rapidjson",
+    ]
+  }
+}
+
+test("logging_cpp_unittests_structured") {
+  sources = [ "log_structure_unittest.cc" ]
+
+  deps = [
+    ":cpp",
+    "//src/lib/diagnostics/fake-log-sink/cpp",
+    "//src/lib/files",
+    "//src/lib/fxl/test:gtest_main",
+    "//third_party/googletest:gtest",
+  ]
+}
+
+fuchsia_unittest_component("logging-cpp-unittests") {
+  manifest = "meta/logging_cpp_unittests.cml"
+  deps = [ ":logging_cpp_unittests" ]
+}
+
+fuchsia_unittest_component("logging-cpp-unittests-structured") {
+  manifest = "meta/logging_cpp_unittests_structured.cml"
+  deps = [ ":logging_cpp_unittests_structured" ]
+}
+
+test("logging-cpp-from-void") {
+  sources = [ "log_from_void.cc" ]
+
+  deps = [
+    ":cpp",
+    "//src/lib/files",
+    "//src/lib/fxl/test:gtest_main",
+    "//third_party/googletest:gtest",
+  ]
+}
+
+fuchsia_component("from_void_test_root") {
+  testonly = true
+  deps = [ ":logging-cpp-from-void" ]
+  manifest = "meta/from_void_test_root.cml"
+}
+
+fuchsia_unittest_component("logging-cpp-from-void-test") {
+  manifest = "meta/logging_cpp_from_void_test.cml"
+  deps = [
+    ":from_void_test_root",
+    ":logging-cpp-from-void",
+  ]
+}
+
+fuchsia_test_package("logging-cpp-tests") {
+  test_components = [
+    ":logging-cpp-unittests",
+    ":logging-cpp-unittests-structured",
+    ":logging-cpp-from-void-test",
+  ]
+  test_specs = {
+    log_settings = {
+      max_severity = "FATAL"
+    }
+  }
+}
+
+group("tests") {
+  testonly = true
+  public_deps = [
+    ":logging-cpp-tests",
+    ":logging_cpp_unittests($host_toolchain)",
+  ]
+}

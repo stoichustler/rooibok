@@ -1,0 +1,68 @@
+# Copyright 2024 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load("//build/bazel/bazel_idk:defs.bzl", "idk_host_tool")
+load("//build/tools/bazel2gn/bazel_rules:defs.bzl", "install_host_tools")
+
+go_library(
+    name = "lib",
+    srcs = [
+        "cmd/common.go",
+        "cmd/dnssderrors.go",
+        "cmd/dnssdfinder.go",
+        "cmd/dnssdfinder.h",
+        "cmd/dnssdfinder_c.c",
+        "cmd/finders.go",
+        "cmd/list.go",
+        "cmd/main.go",
+        "cmd/resolve.go",
+    ],
+    cgo = True,
+    target_compatible_with = HOST_CONSTRAINTS,
+    deps = [
+        "//third_party/golibs:github.com/google/subcommands",
+        "//tools/lib/color",
+        "//tools/lib/logger",
+        "//tools/net/mdns",
+        "//tools/net/netboot",
+    ],
+)
+
+go_binary(
+    name = "device-finder",
+    embed = [":lib"],
+    target_compatible_with = HOST_CONSTRAINTS,
+)
+
+go_test(
+    name = "dev_finder_tests",
+    srcs = [
+        "cmd/dev_finder_test.go",
+    ],
+    embed = [
+        ":lib",
+    ],
+    target_compatible_with = HOST_CONSTRAINTS,
+    deps = [
+        "//third_party/golibs:github.com/google/go-cmp/cmp",
+    ],
+)
+
+idk_host_tool(
+    name = "device-finder",
+    api_area = "Developer",
+    category = "partner",
+    idk_name = "device-finder",
+    implementation_deps = [":device-finder"],
+    target_compatible_with = HOST_CONSTRAINTS,
+)
+
+install_host_tools(
+    name = "host",
+    implementation_deps = [":device-finder"],
+    target_compatible_with = HOST_CONSTRAINTS,
+    tool_output_names = ["device-finder"],
+)

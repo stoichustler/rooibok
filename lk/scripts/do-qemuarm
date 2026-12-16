@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Boot qemu-virt-arm64-test (LK shell). For BL33/BL32 + ATF use the
+# product images, not this script.
+
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+. "$DIR/qemu-shared.sh"
+
+HOST_OS=$(uname -s)
+HOST_OS_ARCH=$(uname -m)
+case $HOST_OS_ARCH in
+  aarch64*|arm64) HOST_OS_ARCH="arm64" ;;
+esac
+
+function HELP {
+    echo "help:"
+    echo "-p <project>        : project (default qemu-virt-arm64-test)"
+    echo "-v                  : boot kernel at EL2"
+    echo "-k                  : KVM or HVF if present"
+    echo "-m <memory in MB>   : memory size (default: 512)"
+    echo "-s <cpus>           : SMP count (default: 1)"
+    echo "-G <gic version>    : 2, 3, or host"
+    echo "-c                  : cmpctmalloc instead of dlmalloc"
+    echo "-M                  : miniheap instead of dlmalloc"
+    echo "-A <cmd line>       : kernel command line (repeatable)"
+    echo "-X                  : print QEMU command and exit"
+    echo "-h                  : help"
+    echo "arguments after -- are passed to qemu"
+    exit 1
+}
+
+CMDLINE=""
+DO_VIRT=0
+DO_KVM=0
+DO_CMPCTMALLOC=0
+DO_MINIHEAP=0
+SMP=1
+MEMSIZE=512
+PROJECT=""
+DO_DRYRUN=0
+GIC_VERSION=""
+
+while getopts A:cG:hkm:Mp:s:vX FLAG; do
+    case $FLAG in
+        A) CMDLINE+="${CMDLINE:+ }$(quote_cmdline_arg "$OPTARG")";;
+        c) DO_CMPCTMALLOC=1;;
+        G) GIC_VERSION=$OPTARG;;
+        k) DO_KVM=1;;
+        M) DO_MINIHEAP=1;;
+        v) DO_VIRT=1;;
+        m) MEMSIZE=$OPTARG;;
+        s) SMP=$OPTARG;;
+        p) PROJECT=$OPTARG;;
+        X) DO_DRYRUN=1;;
+        h) HELP;;
+        \?)
+            echo unrecognized option
+            HELP
+    esac
+done
+shift $((OPTIND-1))
+
+if (( DO_VIRT && DO_KVM )); then
+    echo "Error: Cannot use both -v (EL2) and -k (KVM/HVF) together"
+    exit 1
+fi
+
+GIC_STRING=""
+if [ -n "$GIC_VERSION" ]; then
+    GIC_STRING=",gic_version=$GIC_VERSION"
+fi
+
+QEMU="qemu-system-aarch64"
+CPU="cortex-a76"
+MACHINE="virt$GIC_STRING"
+
+if (( DO_KVM )); then
+    CPU="host"
+    if [ -n "$GIC_STRING" ]; then
+        echo "error: cannot override GIC version when using KVM/HVF acceleration"
+        exit 1
+    fi
+    if [ "$HOST_OS" == "Darwin" ]; then
+        MACHINE+=",gic_version=2,accel=hvf"
+    elif [ "$HOST_OS" == "Linux" ]; then
+        MACHINE+=",gic_version=host,accel=kvm"
+    fi
+elif (( DO_VIRT )); then
+    MACHINE+=",virtualization=on"
+fi
+
+if [ -z "$PROJECT" ]; then
+    PROJECT="qemu-virt-arm64-test"
+fi
+
+PROJECT_BUILDDIR="$(lk_builddir "$PROJECT")"
+
+ARGS=()
+ARGS+=("-cpu" "$CPU")
+ARGS+=("-m" "$MEMSIZE")
+ARGS+=("-smp" "$SMP")
+ARGS+=("-machine" "$MACHINE")
+ARGS+=("-kernel" "${PROJECT_BUILDDIR}/lk.elf")
+ARGS+=("-nographic")
+ARGS+=("-net" "none")
+if [[ -n "$CMDLINE" ]]; then
+    ARGS+=("-append" "$CMDLINE")
+fi
+
+MAKE_VARS=""
+if (( DO_CMPCTMALLOC )); then
+    MAKE_VARS="LK_HEAP_IMPLEMENTATION=cmpctmalloc"
+elif (( DO_MINIHEAP )); then
+    MAKE_VARS="LK_HEAP_IMPLEMENTATION=miniheap"
+fi
+
+CMD=("$QEMU" "${ARGS[@]}" "$@")
+
+if (( DO_DRYRUN )); then
+    echo "${CMD[@]}"
+    exit 0
+fi
+
+set -e
+"$DIR"/make-parallel $MAKE_VARS PROJECT="$PROJECT"
+echo "${CMD[@]}"
+exec "${CMD[@]}"

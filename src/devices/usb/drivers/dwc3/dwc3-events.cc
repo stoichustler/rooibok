@@ -1,0 +1,233 @@
+// Copyright 2017 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#include <lib/driver/logging/cpp/logger.h>
+#include <lib/fit/defer.h>
+
+#include "src/devices/usb/drivers/dwc3/dwc3-metrics.h"
+#include "src/devices/usb/drivers/dwc3/dwc3-regs.h"
+#include "src/devices/usb/drivers/dwc3/dwc3-types.h"
+#include "src/devices/usb/drivers/dwc3/dwc3.h"
+
+namespace dwc3 {
+
+void Dwc3::HandleEpEvent(uint32_t event) {
+  const uint32_t type = DEPEVT_TYPE(event);
+  const uint8_t ep_num = DEPEVT_PHYS_EP(event);
+  const uint32_t status = DEPEVT_STATUS(event);
+
+  switch (type) {
+    case DEPEVT_XFER_COMPLETE:
+      fdf::debug("ep[{}] DEPEVT_XFER_COMPLETE", ep_num);
+      HandleEpTransferCompleteEvent(ep_num);
+      break;
+    case DEPEVT_XFER_IN_PROGRESS:
+      fdf::debug("ep[{}] DEPEVT_XFER_IN_PROGRESS: status {}", ep_num, status);
+      break;
+    case DEPEVT_XFER_NOT_READY:
+      fdf::debug("ep[{}] DEPEVT_XFER_NOT_READY", ep_num);
+      HandleEpTransferNotReadyEvent(ep_num, DEPEVT_XFER_NOT_READY_STAGE(event));
+      break;
+    case DEPEVT_STREAM_EVT:
+      fdf::debug("ep[{}] DEPEVT_STREAM_EVT ep_num: status %u", ep_num, status);
+      break;
+    case DEPEVT_CMD_CMPLT: {
+      uint32_t cmd_type = DEPEVT_CMD_CMPLT_CMD_TYPE(event);
+      uint32_t rsrc_id = DEPEVT_CMD_CMPLT_RSRC_ID(event);
+      fdf::debug("ep[{}] DEPEVT_CMD_COMPLETE: type {} rsrc_id {}", ep_num, cmd_type, rsrc_id);
+      if (cmd_type == DEPCMD::DEPSTRTXFER) {
+        HandleEpTransferStartedEvent(ep_num, rsrc_id);
+      }
+      break;
+    }
+    default:
+      fdf::error("dwc3_handle_ep_event: unknown event type {}", type);
+      break;
+  }
+}
+
+void Dwc3::HandleEvent(uint32_t event) {
+  if (!(event & DEPEVT_NON_EP)) {
+    HandleEpEvent(event);
+    return;
+  }
+
+  uint32_t type = DEVT_TYPE(event);
+  uint32_t info = DEVT_INFO(event);
+
+  metrics_.IncrementEventCount(type);
+
+  switch (type) {
+    case DEVT_DISCONNECT:
+      fdf::debug("DEVT_DISCONNECT");
+      HandleDisconnectedEvent();
+      break;
+    case DEVT_USB_RESET:
+      fdf::debug("DEVT_USB_RESET");
+      HandleResetEvent();
+      break;
+    case DEVT_CONNECTION_DONE:
+      fdf::debug("DEVT_CONNECTION_DONE");
+      HandleConnectionDoneEvent();
+      break;
+    case DEVT_LINK_STATE_CHANGE:
+      fdf::debug("DEVT_LINK_STATE_CHANGE: ");
+      switch (info) {
+        case DSTS::USBLNKST_U0 | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS::USBLNKST_U0");
+          break;
+        case DSTS::USBLNKST_U1 | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_U1");
+          break;
+        case DSTS::USBLNKST_U2 | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_U2");
+          break;
+        case DSTS::USBLNKST_U3 | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_U3");
+          break;
+        case DSTS::USBLNKST_ESS_DIS | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_ESS_DIS");
+          break;
+        case DSTS::USBLNKST_RX_DET | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_RX_DET");
+          break;
+        case DSTS::USBLNKST_ESS_INACT | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_ESS_INACT");
+          break;
+        case DSTS::USBLNKST_POLL | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_POLL");
+          break;
+        case DSTS::USBLNKST_RECOV | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_RECOV");
+          break;
+        case DSTS::USBLNKST_HRESET | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_HRESET");
+          break;
+        case DSTS::USBLNKST_CMPLY | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_CMPLY");
+          break;
+        case DSTS::USBLNKST_LPBK | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_LPBK");
+          break;
+        case DSTS::USBLNKST_RESUME_RESET | DEVT_LINK_STATE_CHANGE_SS:
+          fdf::debug("DSTS_USBLNKST_RESUME_RESET");
+          break;
+        case DSTS::USBLNKST_ON:
+          fdf::debug("DSTS_USBLNKST_ON");
+          break;
+        case DSTS::USBLNKST_SLEEP:
+          fdf::debug("DSTS_USBLNKST_SLEEP");
+          break;
+        case DSTS::USBLNKST_SUSPEND:
+          fdf::debug("DSTS_USBLNKST_SUSPEND");
+          break;
+        case DSTS::USBLNKST_DISCONNECTED:
+          fdf::debug("DSTS_USBLNKST_DISCONNECTED");
+          break;
+        case DSTS::USBLNKST_EARLY_SUSPEND:
+          fdf::debug("DSTS_USBLNKST_EARLY_SUSPEND");
+          break;
+        case DSTS::USBLNKST_RESET:
+          fdf::debug("DSTS_USBLNKST_RESET");
+          break;
+        case DSTS::USBLNKST_RESUME:
+          fdf::debug("DSTS_USBLNKST_RESUME");
+          break;
+        default:
+          fdf::error("unknown state {}", info);
+          break;
+      }
+      break;
+    case DEVT_REMOTE_WAKEUP:
+      fdf::debug("DEVT_REMOTE_WAKEUP");
+      break;
+    case DEVT_HIBERNATE_REQUEST:
+      fdf::debug("DEVT_HIBERNATE_REQUEST");
+      break;
+    case DEVT_SUSPEND_ENTRY:
+      fdf::debug("DEVT_SUSPEND_ENTRY");
+      break;
+    case DEVT_SOF:
+      fdf::debug("DEVT_SOF");
+      break;
+    case DEVT_ERRATIC_ERROR:
+      fdf::debug("DEVT_ERRATIC_ERROR");
+      break;
+    case DEVT_COMMAND_COMPLETE:
+      fdf::debug("DEVT_COMMAND_COMPLETE");
+      break;
+    case DEVT_EVENT_BUF_OVERFLOW:
+      fdf::debug("DEVT_EVENT_BUF_OVERFLOW");
+      break;
+    case DEVT_VENDOR_TEST_LMP:
+      fdf::debug("DEVT_VENDOR_TEST_LMP");
+      break;
+    case DEVT_STOPPED_DISCONNECT:
+      fdf::debug("DEVT_STOPPED_DISCONNECT");
+      break;
+    case DEVT_L1_RESUME_DETECT:
+      fdf::debug("DEVT_L1_RESUME_DETECT");
+      break;
+    case DEVT_LDM_RESPONSE:
+      fdf::debug("DEVT_LDM_RESPONSE");
+      break;
+    default:
+      fdf::error("dwc3_handle_event: unknown event type {}", type);
+      break;
+  }
+}
+
+void Dwc3::HandleIrq(async_dispatcher_t* dispatcher, async::IrqBase* irq, zx_status_t status,
+                     const zx_packet_interrupt_t* interrupt) {
+  auto* mmio = get_mmio();
+
+  uint32_t event_bytes;
+  while ((event_bytes = GEVNTCOUNT::Get(0).ReadFrom(mmio).EVNTCOUNT()) > 0) {
+    uint32_t event_count = event_bytes / sizeof(uint32_t);
+    for (uint32_t event : event_fifo_.Read(event_count)) {
+      HandleEvent(event);
+    }
+
+    event_fifo_.Advance(event_count);
+    // acknowledge the events we have processed
+    GEVNTCOUNT::Get(0).FromValue(0).set_EVNTCOUNT(event_bytes).WriteTo(mmio);
+  }
+
+  irq_.ack();
+}
+
+void Dwc3::StartEvents() {
+  zx::result result = event_fifo_.Init(bti_);
+  if (result.is_error()) {
+    fdf::error("Failed to init event fifo {}", result);
+    return;
+  }
+  irq_handler_.set_object(irq_.get());
+  irq_handler_.Begin(fdf::Dispatcher::GetCurrent()->async_dispatcher());
+  // Ack IRQ in case previous ack was hanging
+  irq_.ack();
+
+  auto* mmio = get_mmio();
+
+  // set event buffer pointer and size
+  // keep interrupts masked until we are ready
+  zx_paddr_t paddr = event_fifo_.GetPhys();
+  ZX_ASSERT(paddr != 0);
+
+  GEVNTADR::Get(0).FromValue(0).set_EVNTADR(paddr).WriteTo(mmio);
+  GEVNTSIZ::Get(0).FromValue(0).set_EVENTSIZ(kBufferSize).set_EVNTINTRPTMASK(0).WriteTo(mmio);
+  GEVNTCOUNT::Get(0).FromValue(0).set_EVNTCOUNT(0).WriteTo(mmio);
+
+  // enable events
+  DEVTEN::Get()
+      .FromValue(0)
+      .set_L1SUSPEN(1)
+      .set_U3L2L1SuspEn(1)
+      .set_CONNECTDONEEVTEN(1)
+      .set_USBRSTEVTEN(1)
+      .set_DISSCONNEVTEN(1)
+      .WriteTo(mmio);
+}
+
+}  // namespace dwc3

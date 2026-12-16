@@ -1,0 +1,24 @@
+# Copyright 2023 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Magma / graphics were removed from this tree. Keep header-only stubs so
+# leftover SDK lists still parse.
+
+config("magma_include") {
+  include_dirs = [ "include" ]
+}
+
+source_set("magma_headers") {
+  sources = [
+    "include/lib/magma/magma.h",
+    "include/lib/magma/magma_logging.h",
+    "include/lib/magma/magma_sysmem.h",
+  ]
+  public_deps = [ "//sdk/lib/magma_common" ]
+  public_configs = [ ":magma_include" ]
+}
+
+group("magma_client") {
+  public_deps = [ ":magma_headers" ]
+}

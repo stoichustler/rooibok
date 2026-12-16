@@ -1,0 +1,11 @@
+# Rooibok virt product: Standard/eng with virtualization.
+# No media/UI/graphics/netstack/OTA/cobalt/setui/intl/testing/perfetto.
+
+rooibok_headless_virt = true
+fxfs_blob = true
+
+fuchsia_product_assembly_config_label = "//products/rooibok"
+zedboot_product_assembly_config_label = "//products/zedboot"
+product_skip_uefi_disk = false
+experimental_unified_scheduler_enabled = true
+build_info_product = "rooibok"

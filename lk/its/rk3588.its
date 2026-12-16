@@ -1,0 +1,64 @@
+/dts-v1/;
+
+/ {
+	description = "Momentum TFA+LK FIT for rk3588 SPL";
+	#address-cells = <1>;
+
+	images {
+		atf-1 {
+			description = "ARM Trusted Firmware";
+			data = /incbin/("../../out/rk3588/lk/atf-1.bin");
+			type = "firmware";
+			os = "arm-trusted-firmware";
+			arch = "arm64";
+			compression = "none";
+			load = <0x00040000>;
+			entry = <0x00040000>;
+		};
+		atf-2 {
+			description = "ARM Trusted Firmware";
+			data = /incbin/("../../out/rk3588/lk/atf-2.bin");
+			type = "firmware";
+			os = "arm-trusted-firmware";
+			arch = "arm64";
+			compression = "none";
+			load = <0x0005d000>;
+		};
+		atf-3 {
+			description = "ARM Trusted Firmware";
+			data = /incbin/("../../out/rk3588/lk/atf-3.bin");
+			type = "firmware";
+			os = "arm-trusted-firmware";
+			arch = "arm64";
+			compression = "none";
+			load = <0xff100000>;
+		};
+		uboot {
+			description = "LK BL33";
+			data = /incbin/("../../out/rk3588/lk/lk.bin");
+			type = "firmware";
+			os = "U-Boot";
+			arch = "arm64";
+			compression = "none";
+			load = <0x00a00000>;
+			entry = <0x00a00000>;
+		};
+		fdt {
+			description = "rk3588-kedge2";
+			data = /incbin/("../../out/rk3588/lk/rk.dtb");
+			type = "flat_dt";
+			arch = "arm64";
+			compression = "none";
+		};
+	};
+
+	configurations {
+		default = "conf";
+		conf {
+			description = "rk3588";
+			firmware = "atf-1";
+			loadables = "uboot", "atf-2", "atf-3";
+			fdt = "fdt";
+		};
+	};
+};

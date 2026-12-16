@@ -1,0 +1,28 @@
+# Copyright 2021 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/fidl/fidl.gni")
+
+fidl("fuchsia.audio") {
+  sdk_area = "Media"
+
+  sources = [
+    "compression.fidl",
+    "delay.fidl",
+    "format.fidl",
+    "gain.fidl",
+    "overview.fidl",
+    "ring_buffer.fidl",
+    "stream_sink.fidl",
+  ]
+
+  public_deps = [
+    "//sdk/fidl/fuchsia.drm",
+    "//sdk/fidl/fuchsia.media2",
+    "//sdk/fidl/fuchsia.mem",
+    "//zircon/vdso/zx",
+  ]
+
+  enable_hlcpp = true
+}

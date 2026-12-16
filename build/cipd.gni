@@ -1,0 +1,24 @@
+# Minimal CIPD helpers. Firmware blobs are not fetched in this tree.
+
+declare_args() {
+  cipd_enabled = false
+  internal_access = false
+}
+
+template("cipd_blob") {
+  not_needed("*")
+  group(target_name) {
+    if (defined(invoker.testonly)) {
+      testonly = invoker.testonly
+    }
+  }
+}
+
+template("cipd_prebuilt") {
+  not_needed("*")
+  group(target_name) {
+    if (defined(invoker.testonly)) {
+      testonly = invoker.testonly
+    }
+  }
+}

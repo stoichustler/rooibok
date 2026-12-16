@@ -1,0 +1,25 @@
+# Copyright 2022 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/fidl/fidl.gni")
+
+fidl("fuchsia.ui.test.scene") {
+  sdk_category = "partner"
+  stable = true
+  sdk_area = "UI"
+
+  sources = [
+    "controller.fidl",
+    "overview.fidl",
+  ]
+
+  public_deps = [
+    "//sdk/fidl/fuchsia.ui.app",
+    "//sdk/fidl/fuchsia.ui.observation.geometry",
+    "//sdk/fidl/fuchsia.ui.views",
+    "//zircon/vdso/zx",
+  ]
+
+  enable_hlcpp = true
+}

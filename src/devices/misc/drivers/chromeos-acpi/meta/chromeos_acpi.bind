@@ -1,0 +1,20 @@
+// Copyright 2021 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+composite chromeos_acpi;
+
+using fuchsia.acpi;
+using fuchsia.hardware.interrupt;
+
+primary node "acpi" {
+  fuchsia.BIND_PROTOCOL == fuchsia.acpi.BIND_PROTOCOL.DEVICE;
+  accept fuchsia.acpi.HID {
+    "GOOG0016",
+    "GGL0001",
+  }
+}
+
+node "irq000" {
+  fuchsia.hardware.interrupt.Service == fuchsia.hardware.interrupt.Service.ZirconTransport;
+}

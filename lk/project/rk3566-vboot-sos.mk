@@ -1,0 +1,25 @@
+# [20261215] Same sos-reserved map as rk3588 guest vboot.
+LK_BOOTLOADER := 1
+LK_FIRMWARE := rk
+WITH_SMP := 0
+KERNEL_LOAD_OFFSET := 0x11000000
+# [20261215] Linker _end_of_ram is KERNEL_BASE+MEMSIZE with MEMBASE=0, so this is
+# sos-reserved end (0x10000000+0x0e000000), not the 224MiB window size.
+MEMSIZE := 0x1e000000
+VBOOT_AUTORUN := 1
+VBOOT_FIT_PART := clout-sos
+VBOOT_FIT_PHYS := 0x18000000
+
+GLOBAL_DEFINES += \
+    MEMORY_BASE_PHYS=0x10000000UL \
+    MEMORY_APERTURE_SIZE=0x0e000000UL \
+    LKBOOT_KERNEL_PHYS=0x12000000UL \
+    LKBOOT_KERNEL_MAX=0x04000000UL \
+    LKBOOT_RAMDISK_PHYS=0x16000000UL \
+    LKBOOT_RAMDISK_MAX=0x02000000UL
+
+MODULES += \
+    app/vboot \
+    lib/version \
+
+include project/target/rk3566.mk

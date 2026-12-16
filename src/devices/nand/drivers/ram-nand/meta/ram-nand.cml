@@ -1,0 +1,27 @@
+// Copyright 2023 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    include: [
+        "driver_component/driver.shard.cml",
+        "inspect/client.shard.cml",
+        "syslog/client.shard.cml",
+    ],
+    program: {
+        runner: "driver",
+        binary: "driver/ram-nand.so",
+        bind: "meta/bind/ram-nand-bind.bindbc",
+        colocate: "false",
+        default_dispatcher_opts: [ "allow_sync_calls" ],
+        fallback: "false",
+    },
+    capabilities: [
+        { service: "fuchsia.boot.metadata.PartitionMap" },
+    ],
+    expose: [
+        {
+            service: "fuchsia.boot.metadata.PartitionMap",
+            from: "self",
+        },
+    ],
+}

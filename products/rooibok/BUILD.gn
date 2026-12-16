@@ -1,0 +1,85 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/product_assembly_configuration.gni")
+import("//build/info/info.gni")
+
+assert(
+    is_fuchsia,
+    "Product definitions and assemblies should only be defined in the fuchsia toolchain")
+
+# Headless virt product: VMM, no camera/UI/audio/display/graphics/media/netstack.
+# Userspace networking is left for a later guest Wi-Fi stack.
+_platform = {
+  build_type = "eng"
+  feature_set_level = "standard"
+
+  kernel = {
+    scheduler_enable_new_wakeup_accounting = true
+  }
+
+  virtualization = {
+    enabled = true
+  }
+
+  connectivity = {
+    network = {
+      networking = "disabled"
+    }
+    mdns = {
+      publish_fuchsia_dev_wired_service = false
+    }
+  }
+
+  ui = {
+    enabled = false
+  }
+
+  media = {
+    enable_codecs = false
+    enable_sessions = false
+  }
+
+  fonts = {
+    enabled = false
+  }
+
+  intl = {
+    config_type = "none"
+  }
+
+  graphics = {
+    virtual_console = {
+      enable = false
+    }
+  }
+
+  development_support = {
+    include_sl4f = false
+    tools = {
+      audio = {
+        driver_tools = false
+        full_stack_tools = false
+      }
+    }
+  }
+
+  storage = {
+    filesystems = {
+      volume = "fxfs"
+    }
+  }
+}
+
+product_assembly_configuration("rooibok") {
+  testonly = true
+  platform = {
+    forward_variables_from(_platform, "*")
+  }
+  product = {
+    build_info = default_product_build_info
+  }
+  deps = [ "//build/info:build_info_files" ]
+  version = build_info_version
+}

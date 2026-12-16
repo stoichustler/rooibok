@@ -1,0 +1,2748 @@
+# Copyright 2022 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/assembly_input_bundle.gni")
+import("//build/assembly/assembly_resources_directory.gni")
+import("//build/assembly/kernel_aib.gni")
+import("//build/assembly/platform_artifacts.gni")
+import("//build/bazel/bazel_inputs.gni")
+import("//build/components.gni")
+import("//build/icu/icu_assembly_input_bundle.gni")
+import("//build/info/info.gni")
+import("//bundles/assembly/platform_aibs.gni")
+import("//src/lib/icu/tzdata/icu_tzres_source.gni")
+import("//third_party/sbase/binaries.gni")
+import("//zircon/kernel/phys/qemu.gni")
+
+########
+# Guaranteed Invariants
+#
+#
+# Invariants that are guaranteed by these platform-defined Assembly Input
+# Bundles (AIBs):
+#
+# 1) Their contents are bitwise identical for all boards and products, for a
+#    given architecture and "debug" vs. "release".  They could be built once-
+#    each for the following, and then used as prebuilts if the build supported
+#    that:
+#      - x64-release
+#      - x64-debug
+#      - arm64-release
+#      - arm64-debug
+#    This is not currently possible given the state of the in-tree build, but it
+#    is a contract that we have for using these with our OOT product assembly
+#    environments.
+#
+# 2) Each AIB directly lists files that it includes, or the label to the exact
+#    GN target that it includes.  They do not include group() targets.
+#
+# 3) Any single artifact is only included in one AIB.
+
+########
+# Maintenance Guidelines
+#
+# DO:  Prefer verboseness and clarity over abstractions and delegation.
+#
+# The template used in this file requires the direct listing of the package,
+# config_data, and bootfs labels or entries.
+#
+# DO NOT: import a file that defines, for example, a list of labels or a set of
+# config_data entries, that are added to an AIB using a GN variable.
+#
+# Importing other files which define variables used to provide the contents for
+# an AIB reduces the clarity of how an artifact gets included first in AIBs, and
+# later the assembled image.  This makes it harder to reason about how and when
+# the artifacts are included within the assembled product.
+
+assert(is_fuchsia,
+       "Assembly Input Bundles can only be in the Fuchsia toolchain")
+
+# All of the platform assembly input bundles.
+group("assembly") {
+  testonly = true
+  deps = [ ":eng" ]
+
+  # Coverage, profile and sanitizer builders rename the shared libs, therefore ignore them.
+  # RISCV skips some artifacts, therefore we also ignore that.
+  if (!is_coverage && !is_profile && !is_asan && !is_hwasan && !is_heapdump &&
+      current_cpu != "riscv64") {
+    deps += [ "//bundles/assembly/scrutiny" ]
+  }
+}
+
+platform_artifacts("bringup") {
+  testonly = true
+  deps = bringup_platform_aib_labels
+  version = build_info_version
+}
+
+platform_artifacts("eng") {
+  testonly = true
+  deps = eng_platform_aib_labels
+  version = build_info_version
+}
+
+platform_artifacts("userdebug") {
+  deps = userdebug_platform_aib_labels
+  version = build_info_version
+}
+
+platform_artifacts("user") {
+  deps = user_platform_aib_labels
+  check_production_eligibility = true
+  version = build_info_version
+}
+
+########
+#
+# The Zircon kernel itself
+#
+# This uses a specialized template to create the AIB.
+kernel_assembly_input_bundle("zircon") {
+}
+
+########
+#
+# The /bootstrap realm AIBs
+#
+# The most-common, most-basic, Assembly Input Bundles that are included by all
+# assembled systems.  No system can function without these.
+#
+# These provide the `/bootstrap` realm and its children that are always present
+# in each of the build-types.
+#
+
+# The most-common, most-basic, AIB that is included in all assembled systems,
+# regardless of build-type.
+#
+# WARNING:  The only way to remove items from this AIB for a given product is to
+# move them to other AIBs that are included by all other products.
+#
+assembly_input_bundle("embeddable") {
+  bootfs_files_labels = [
+    "//build/info/bootfs",
+    "//src/bringup:bootfs",
+  ]
+  bootfs_packages = [
+    "//src/bringup/bin/critical-services:package",
+    "//src/power/shutdown-shim:package",
+  ]
+
+  root_shards = [ "//src/sys/root/root.cml" ]
+  bootstrap_shards = [ "//src/sys/bootstrap/meta/bootstrap.cml" ]
+
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/bus/drivers/platform:package"
+      driver_components = [ "meta/platform-bus.cm" ]
+    },
+  ]
+}
+
+# This AIB contains Component Manager without tracing enabled.
+assembly_input_bundle("component_manager") {
+  bootfs_files_labels = [ "//src/sys/component_manager:bootfs" ]
+}
+
+# This AIB contains Component Manager with tracing, which should not
+# be used in memory-constrained builds.
+assembly_input_bundle("component_manager_with_tracing") {
+  bootfs_files_labels = [ "//src/sys/component_manager:bootfs_with_tracing" ]
+  root_shards = [ "//src/sys/component_manager/meta/component_manager_root_trace.root_shard.cml" ]
+}
+
+# This AIB contains Component Manager linked with with tracing and the Heapdump
+# instrumentation library for memory profiling. It should not be used in
+# production.
+assembly_input_bundle("component_manager_with_tracing_and_heapdump") {
+  bootfs_files_labels =
+      [ "//src/sys/component_manager:bootfs_with_tracing_and_heapdump" ]
+}
+
+# The most minimal AIB that is included in assembled systems that are meant to be
+# standalone, regardless of build-type.
+#
+assembly_input_bundle("bootstrap") {
+  bootfs_packages = [
+    "//src/bringup/bin/sysinfo:package",
+    "//src/sysmem/server:pkg",
+    "//src/zircon/bin/role_manager:package",
+  ]
+
+  # Enabling profiling fundamentally changes how the platform is
+  # compiled and requires the addition of instrumentation_data_processor
+  # package in bootfs packages to collect and process profiles.
+  if (is_profile) {
+    bootfs_packages += [ "//src/sys/instrumentation_data_processor:instrumentation_data_processor_pkg" ]
+  }
+
+  bootstrap_shards = [
+    "//src/bringup/bin/paver/meta/paver.bootstrap_shard.cml",
+    "//src/bringup/bin/sysinfo/meta/sysinfo.shard.cml",
+    "//src/sysmem/server/meta/sysmem.bootstrap_shard.cml",
+    "//src/zircon/bin/role_manager/meta/role_manager.bootstrap_shard.cml",
+  ]
+
+  if (is_profile) {
+    bootstrap_shards += [ "//src/sys/instrumentation_data_processor/meta/instrumentation_data_processor.bootstrap_shard.cml" ]
+  }
+
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/adc/drivers/adc:package"
+      driver_components = [ "meta/adc.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/core:package"
+      driver_components = [ "meta/block.core.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/sdmmc:package"
+      driver_components = [ "meta/sdmmc.cm" ]
+    },
+    {
+      package_target = "//src/devices/clock/drivers/clock:package"
+      driver_components = [ "meta/clock.cm" ]
+    },
+    {
+      package_target = "//src/devices/gpio/drivers/gpio:package"
+      driver_components = [ "meta/gpio.cm" ]
+    },
+    {
+      package_target = "//src/devices/i2c/drivers/i2c:package"
+      driver_components = [ "meta/i2c.cm" ]
+    },
+    {
+      package_target = "//src/devices/spi/drivers/spi:package"
+      driver_components = [ "meta/spi.cm" ]
+    },
+    {
+      package_target = "//src/devices/usb/drivers/usb-bus:package"
+      driver_components = [ "meta/usb-bus.cm" ]
+    },
+  ]
+}
+
+_DISPLAY_DRIVER_PACKAGES = [
+  {
+    package_target = "//src/graphics/display/drivers/coordinator:package"
+    driver_components = [ "meta/display-coordinator.cm" ]
+  },
+]
+
+assembly_input_bundle("display_drivers_boot") {
+  boot_driver_packages = _DISPLAY_DRIVER_PACKAGES
+}
+
+assembly_input_bundle("display_drivers_base") {
+  base_driver_packages = _DISPLAY_DRIVER_PACKAGES
+}
+
+assembly_input_bundle("pwm_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/pwm/drivers/pwm:package"
+      driver_components = [ "meta/pwm.cm" ]
+    },
+  ]
+}
+
+assembly_input_bundle("power_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/power/drivers/power:package"
+      driver_components = [ "meta/power.cm" ]
+    },
+  ]
+}
+
+assembly_input_bundle("registers_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/registers/drivers/registers:package"
+      driver_components = [ "meta/registers.cm" ]
+    },
+  ]
+}
+
+_NETWORK_DRIVER_PACKAGES = []
+
+assembly_input_bundle("usb_cdc_function_boot") {
+
+}
+
+assembly_input_bundle("usb_cdc_function_base") {
+
+}
+
+assembly_input_bundle("network_drivers_boot") {
+  boot_driver_packages = _NETWORK_DRIVER_PACKAGES
+}
+
+assembly_input_bundle("network_drivers_base") {
+  base_driver_packages = _NETWORK_DRIVER_PACKAGES
+}
+
+_USB_PERIPHERAL_DRIVER_PACKAGES = [
+  {
+    package_target = "//src/devices/usb/drivers/usb-peripheral:package"
+    driver_components = [ "meta/usb-peripheral.cm" ]
+  },
+]
+
+assembly_input_bundle("usb_peripheral_drivers_boot") {
+  boot_driver_packages = _USB_PERIPHERAL_DRIVER_PACKAGES
+}
+
+assembly_input_bundle("usb_peripheral_drivers_base") {
+  base_driver_packages = _USB_PERIPHERAL_DRIVER_PACKAGES
+}
+
+assembly_input_bundle("input_drivers") {
+
+}
+
+assembly_input_bundle("usb_host_drivers") {
+
+}
+
+assembly_input_bundle("usb_rndis_function") {
+
+}
+
+assembly_input_bundle("usb_ums_function") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/block/drivers/ums-function:package"
+      driver_components = [ "meta/ums-function.cm" ]
+    },
+  ]
+}
+
+# The most-common, most-basic, AIB that is included in all userdebug and eng
+# systems.
+#
+assembly_input_bundle("embeddable_userdebug") {
+  bootfs_files_labels = [
+    # tools
+    "//src/bringup/bin/debuglog:bootfs",
+    "//src/bringup/bin/dlog:bootfs",
+    "//src/bringup/bin/kdmips:bootfs",
+    "//src/bringup/bin/tree:bootfs",
+    "//src/bringup/bin/waitfor:bootfs",
+    "//src/sys/bin/psutils:bootfs",
+    "//src/sys/tools/component:bootfs",
+    "//src/zircon/bin/kcounter:bootfs",
+
+    # shell
+    "//zircon/third_party/uapp/dash:bootfs",
+  ]
+}
+
+# The most minimal AIB that is included in userdebug and eng assembled systems
+# that are meant to be standalone.
+#
+assembly_input_bundle("bootstrap_userdebug") {
+  bootfs_files_labels = [
+    # tools
+    "//src/devices/usb/bin/usbctl",
+    "//src/storage/bin/dd:bootfs",
+    "//src/storage/bin/df:bootfs",
+    "//src/zircon/bin/kstress:bootfs",
+    "//src/zircon/bin/ktrace:bootfs",
+    "//src/zircon/bin/loadgen:bootfs",
+  ]
+
+  # Do not automatically include pistress, but build it to keep it from
+  # bit-rotting.
+  deps = [ "//src/zircon/bin/pistress:bootfs" ]
+}
+
+# The most-common, most-basic, AIB that is included in all eng systems.
+#
+assembly_input_bundle("embeddable_eng") {
+
+}
+
+# This is a temporary AIB hold wlanphy driver. This driver will eventually
+# be moved to bootstrap AIB and this AIB will be removed.
+assembly_input_bundle("wlanphy_driver") {
+
+}
+
+# AIB for the bt-transport-uart driver.
+assembly_input_bundle("bt_transport_uart_driver") {
+
+}
+
+# AIB for the bus-pci driver
+assembly_input_bundle("bus_pci_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/bus/drivers/pci:bus-pci-package"
+      driver_components = [ "meta/bus-pci.cm" ]
+    },
+  ]
+}
+
+# AIB for the bus-kpci driver
+assembly_input_bundle("bus_kpci_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/bus/drivers/pci:bus-kpci-package"
+      driver_components = [ "meta/bus-kpci.cm" ]
+    },
+  ]
+}
+
+# AIB for the realtek-8211f driver
+assembly_input_bundle("realtek_8211f_driver") {
+
+}
+
+# AIB for the xHCI driver
+assembly_input_bundle("xhci_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/usb/drivers/xhci:package"
+      driver_components = [ "meta/xhci.cm" ]
+    },
+  ]
+}
+
+# AIB for the fake-battery driver
+assembly_input_bundle("fake_battery_driver") {
+  base_driver_packages = [
+    {
+      package_target = "//src/power/testing/fake-battery:fake_battery"
+      driver_components = [ "meta/fake_battery.cm" ]
+    },
+  ]
+}
+
+# AIB for the fake-powersensor driver
+assembly_input_bundle("fake_power_sensor") {
+  base_packages =
+      [ "//src/power/testing/fake-powersensor:fake_power_sensor_package" ]
+  core_shards = [ "//src/power/testing/fake-powersensor/meta/fake-power-sensor.core_shard.cml" ]
+}
+
+# AIB for the sdhci driver
+assembly_input_bundle("sdhci_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/block/drivers/sdhci:package"
+      driver_components = [ "meta/sdhci.cm" ]
+    },
+  ]
+}
+
+# AIB for the ufs driver
+assembly_input_bundle("ufs_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/block/drivers/ufs:package"
+      driver_components = [ "meta/ufs.cm" ]
+    },
+  ]
+}
+
+# AIB for the interconnect core driver
+assembly_input_bundle("interconnect_driver") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/interconnect/drivers/interconnect:package"
+      driver_components = [ "meta/interconnect.cm" ]
+    },
+  ]
+}
+
+# AIB for the Vulkan Loader
+assembly_input_bundle("vulkan_loader") {
+
+}
+
+# Trusted execution environment.
+assembly_input_bundle("trusted_execution_environment") {
+  bootfs_packages = [
+    "//src/microfuchsia/tee/manager:ta-manager",
+    "//src/microfuchsia/tee/binder-proxy",
+    "//src/microfuchsia/tee",
+  ]
+  bootstrap_shards = [ "//src/microfuchsia/tee/meta/tee.bootstrap_shard.cml" ]
+}
+
+# The most minimal AIB that is included in eng assembled systems that are meant
+# to be standalone.
+#
+assembly_input_bundle("bootstrap_eng") {
+
+}
+
+# lspci shell utility. Used in products that use PCI and have shell commands enabled.
+#
+assembly_input_bundle("lspci") {
+  bootfs_files_labels = [ "//src/devices/pci/bin:bootfs" ]
+}
+
+# ufsutil shell utility. Used in products that use UFS and have shell commands enabled.
+#
+assembly_input_bundle("ufsutil") {
+  bootfs_files_labels = [ "//src/devices/block/bin/ufsutil:bootfs" ]
+}
+
+# The kernel_debug_broker AIB is included by all eng and userdebug products.
+#
+assembly_input_bundle("kernel_debug_broker_userdebug") {
+  bootfs_packages = [ "//src/bringup/bin/kernel_debug_broker:pkg" ]
+  bootstrap_shards = [ "//src/bringup/bin/kernel_debug_broker/meta/kernel_debug_broker_userdebug.bootstrap_shard.cml" ]
+}
+
+assembly_input_bundle("kernel_debug_broker_user") {
+  bootstrap_shards = [ "//src/bringup/bin/kernel_debug_broker/meta/kernel_debug_broker_user.bootstrap_shard.cml" ]
+}
+
+# Legacy AIB for migration purposes.
+assembly_input_bundle("paver_legacy") {
+  bootfs_packages = [ "//src/bringup/bin/paver:package" ]
+}
+
+# The console AIB is included by all eng and userdebug products, and can be
+# optionally included by user products.
+#
+assembly_input_bundle("console") {
+  bootfs_packages = [
+    "//src/bringup/bin/console:package",
+    "//src/bringup/bin/console-launcher:package",
+  ]
+  bootstrap_shards = [ "//src/bringup/bin/console/meta/console.shard.cml" ]
+}
+
+# The ptysvc AIB is included by all eng and userdebug products.
+#
+assembly_input_bundle("ptysvc") {
+  bootfs_packages = [ "//src/bringup/bin/ptysvc:package" ]
+  bootstrap_shards =
+      [ "//src/bringup/bin/ptysvc/meta/ptysvc.bootstrap_shard.cml" ]
+}
+
+# The virtcon AIB is included by all eng and userdebug products, and can be
+# optionally included by user products.
+#
+assembly_input_bundle("virtcon") {
+  bootfs_files_labels = [
+    # TODO(120776) The boot animation is configured via a global GN arg, which
+    # needs to be migrated to a path provided by the product to assembly, which
+    # then places it in the appropriate path in bootfs.
+    #
+    # As such, this isn't something that should be added to a platform bundle,
+    # but the migration with the products that use that GN arg is sufficiently
+    # complicated that this is clearer that trying to do a removal of the
+    # default boot animation in those products that shouldn't include it (if
+    # it's included by default via `//products/common/bringup.gni`).
+    "//src/bringup/bin/virtcon:boot_animation",
+  ]
+
+  bootfs_packages = [ "//src/bringup/bin/virtcon:package" ]
+  bootstrap_shards =
+      [ "//src/bringup/bin/virtcon/meta/virtual-console.shard.cml" ]
+}
+
+# The netsvc AIB is included by all eng products.
+#
+assembly_input_bundle("netsvc") {
+}
+
+# All eng build type products will include this Assembly Input Bundle.
+# These kernel args should be refactored so that the AIBs have logical names.
+#
+assembly_input_bundle("kernel_args_eng") {
+  kernel_cmdline = [
+    "console.shell=true",
+    "kernel.enable-debugging-syscalls=true",
+    "kernel.enable-serial-syscalls=true",
+    "netsvc.all-features=true",
+    "netsvc.disable=false",
+  ]
+}
+
+# All userdebug build type products will include this Assembly Input Bundle.
+# These kernel args should be refactored so that the AIBs have logical names.
+#
+assembly_input_bundle("kernel_args_userdebug") {
+  kernel_cmdline = [
+    "console.shell=false",
+    "kernel.enable-serial-syscalls=output-only",
+    "netsvc.disable=true",
+  ]
+}
+
+# All user build type products will include this Assembly Input Bundle.
+#
+# These are all the default values, so this AIB can be safely removed, but we
+# are keeping it around for now so that we can assert that nothing changed
+# during refactor.
+#
+# These kernel args should be refactored so that the AIBs have logical names.
+assembly_input_bundle("kernel_args_user") {
+  kernel_cmdline = [
+    "console.shell=false",
+    "kernel.enable-debugging-syscalls=false",
+    "kernel.enable-serial-syscalls=false",
+    "netsvc.disable=true",
+  ]
+}
+
+# Added when a board supports the PMM checker (ie, it's real hardware that can
+# do this without a large performance penalty), and when desired by the product
+# (based on build-type).
+assembly_input_bundle("kernel_pmm_checker_enabled") {
+  kernel_cmdline = [
+    # Enable PMM checker to detect certain kinds of buffer overrun and
+    # use-after-free bugs.
+    "kernel.pmm-checker.enable=true",
+
+    # Use a small fill size to minimize performance impact.  In practice,
+    # corruption tends to happen at the start of a page so filling/checking only
+    # the first 16 bytes provides decent coverage without sacrificing
+    # performance.
+    "kernel.pmm-checker.fill-size=16",
+  ]
+}
+
+# Added when a board might support the PMM checker, but wants to defer to a run
+# time check to determine if it's real hardware or not.
+assembly_input_bundle("kernel_pmm_checker_enabled_auto") {
+  kernel_cmdline = [
+    # Enable PMM checker to detect certain kinds of buffer overrun and
+    # use-after-free bugs.
+    "kernel.pmm-checker.enable=auto",
+
+    # Use a small fill size to minimize performance impact.  In practice,
+    # corruption tends to happen at the start of a page so filling/checking only
+    # the first 16 bytes provides decent coverage without sacrificing
+    # performance.
+    "kernel.pmm-checker.fill-size=16",
+  ]
+}
+
+# sl4f: Scripting Layer for Fuchsia
+#
+# Often used for manipulating device during E2E tests.
+assembly_input_bundle("sl4f") {
+
+}
+
+# Includes the bin/clock and clkctl developer tools
+assembly_input_bundle("clock_development_tools") {
+  bootfs_files_labels = [ "//src/devices/clock/bin/clock:bootfs" ]
+}
+
+# Includes the CLIs necessary for the Fuchsia installer.
+assembly_input_bundle("partitioning_tools") {
+  bootfs_files_labels = [
+    "//src/storage/bin/disk-pave:bootfs",
+    "//src/storage/bin/mount:bootfs",
+    "//src/storage/bin/umount:bootfs",
+    "//src/storage/tools/logs/run-with-logs:bootfs",
+  ]
+}
+
+########
+#
+# The /core realm AIBs
+#
+# These are the Assembly Input Bundles that are included by all assembled
+# systems that include the `/core` realm.
+
+# core_realm
+#
+# This AIB adds the `/core` realm itself, and it's mandatory children.  The
+# other AIBs in this group add shards and optional children of `/core`.
+#
+# This is "less than minimal".  "utility" systems include this to get a `/core`
+# realm, but do not include the `common_standard` AIB as that brings in too much
+# functionality for these specialized systems.
+#
+# All children in `/core` receive InspectSink and LogSink.
+#
+assembly_input_bundle("core_realm") {
+  bootfs_packages = [
+    "//src/sys/pkg/bin/pkg-cache",
+    "//src/sys/startup:package",
+  ]
+  base_packages = [
+    # This is a required dependency of pkg-cache
+    "//src/sys/pkg/bin/system-update-committer",
+  ]
+
+  base_driver_packages = [
+    {
+      # Fallback driver for uart nodes.
+      package_target = "//src/devices/serial/drivers/serial:package"
+      driver_components = [ "meta/serial.cm" ]
+    },
+  ]
+
+  root_shards = [ "//src/sys/core/meta/core.root_shard.cml" ]
+  bootstrap_shards = [
+    "//src/devices/bin/driver_framework/meta/base_drivers.bootstrap_shard.cml",
+    "//src/sys/pkg/bin/pkg-cache/meta/pkg-cache.bootstrap_shard.cml",
+  ]
+  core_shards = [
+    "//src/sys/core/meta/core.cml",
+    "//sdk/lib/inspect/offer.shard.cml",
+  ]
+
+  compiled_packages = [
+    {
+      name = "core"
+
+      # These are not included into the core.cml directly, but may be included
+      # via other shards.
+      component_includes = [
+        {
+          source = "//sdk/lib/inspect/offer.shard.cml"
+          destination = "inspect/offer.shard.cml"
+        },
+        {
+          source = "//sdk/lib/syslog/offer.shard.cml"
+          destination = "syslog/offer.shard.cml"
+        },
+      ]
+      foreach(
+          include,
+          []) {
+        component_includes += [
+          {
+            source = include
+            destination = rebase_path(include, "//")
+          },
+        ]
+      }
+    },
+    {
+      name = "system-update-realm"
+      components = [
+        {
+          component_name = "system-update-realm"
+
+          shards = [ "//src/sys/pkg/meta/system-update-realm.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# Global Heapdump collector instance for heap memory profiling
+#
+# This AIB adds an instance of the Heapdump collector `/core/heapdump-collector`
+# whose `fuchsia.memory.heapdump.process.Registry` capability is then routed to
+# `/`.
+assembly_input_bundle("heapdump_global_collector") {
+
+}
+
+# core_realm_networking
+#
+# This AIB adds all the children of `/core` that are expected to be present if
+# networking is enabled.
+#
+# It does _not_ include either the `network` or `netstack` packages themselves,
+# as which specific variant of those is added is controllable by the product, so
+# they are in separate AIBs.
+#
+# "Utility" systems get this in the 'user' build-type only if they request that
+# networking is added.  All other build-types (and all "standard" systems) get
+# this AIB by mandatory inclusion.
+assembly_input_bundle("core_realm_networking") {
+
+}
+
+# If config allows, timekeeper will be given some persistent storage to use.
+# Should only be allowed in eng builds.
+assembly_input_bundle("timekeeper_persistence") {
+  core_shards =
+      [ "//src/sys/time/timekeeper/timekeeper-persistence.core_shard.cml" ]
+}
+
+# The bundle supporting wake alarms through Timekeeper.
+assembly_input_bundle("timekeeper_wake_alarms") {
+  core_shards =
+      [ "//src/sys/time/timekeeper/timekeeper-wake-alarms.core_shard.cml" ]
+}
+
+# Network realm definition.
+#
+# This AIB defines the base network package, which lays out the network realm.
+# It must be used in conjunction with network_realm_packages or
+# network_realm_packages_gub.
+assembly_input_bundle("network_realm") {
+
+}
+
+# Network realm packages without unified binary.
+#
+# This AIB includes all the packages that are common across all products that
+# require networking. It provides the network realm using packages that utilize
+# separate, more-optimized, binaries, trading space for performance. This is
+# the default implementation used.
+#
+# It is mutually-exclusive with 'network_realm_packages_gub'.
+assembly_input_bundle("network_realm_packages") {
+
+}
+
+# Network realm packages with unified binary.
+#
+# This AIB is equivalent to network_realm_packages. It provides the network
+# realm using packages that utilize a "grand unified binary" (GUB), saving space
+# at the cost of a minor loss in performance.  This is for space- constrained
+# devices that don't have the space for the non-GUB binaries.
+#
+# It is mutually-exclusive with 'network_realm_packages'.
+assembly_input_bundle("network_realm_packages_gub") {
+
+}
+
+# networking_with_virtualization
+#
+# This AIB adds the networking capabilities that include virtualization support.
+# It is mutually-exclusive with networking_basic.
+#
+assembly_input_bundle("networking_with_virtualization") {
+
+}
+
+# Basic networking.
+#
+# This AIB adds the basic networking capabilities. It is mutually-exclusive with
+# networking_with_virtualization.
+#
+# It must be used in conjunction with either network_basic_packages or
+# network_basic_packages_gub.
+assembly_input_bundle("networking_basic") {
+
+}
+
+# Basic networking packages without unified binary.
+#
+# This AIB provides packages for the networking_basic configuration. It is
+# mutually exlucisve with networking_basic_packages_gub.
+assembly_input_bundle("networking_basic_packages") {
+
+}
+
+# Basic networking packages with unified binary.
+#
+# This AIB provides space-saving equivalent packages for the networking_basic
+# configuration as found in networking_basic_packages. It is mutually exlucisve
+# with networking_basic_packages.
+assembly_input_bundle("networking_basic_packages_gub") {
+
+}
+
+# This is common across all eng-mode products that include the core realm.
+#
+# This is mutually-exclusive with the `core_realm_user_and_userdebug` AIB.
+#
+assembly_input_bundle("core_realm_eng") {
+  testonly = true
+  base_packages = [
+    "//src/sys/pkg/bin/pkg-resolver:pkg-resolver-eng",
+
+    # Dash launcher should be available in every engineering-mode product.
+    "//src/sys/tools/debug-dash-launcher",
+
+    # The fs_realm component should be available in every engineering-mode product.
+    "//src/storage/fs_realm",
+    "//src/storage/bin:fs_realm_tools",
+  ]
+  shell_commands = [
+    {
+      package = "fs_realm_tools"
+      components = [
+        "mkfs",
+        "fsck",
+        "mount",
+        "umount",
+      ]
+    },
+  ]
+
+  on_demand = [
+    "//src/zircon/bin/time",
+    "//src/zircon/bin/uname",
+  ]
+  shell_commands += [
+    {
+      package = "time"
+      components = [ "time" ]
+    },
+    {
+      package = "uname"
+      components = [ "uname" ]
+    },
+  ]
+
+  # Add the sbase binaries, some of which are in base, but most are in the
+  # on_demand package set. The SDK overlay ships an empty list until sbase
+  # sources are fetched; skip the loop so this list is not unused.
+  if (sbase_binaries != []) {
+    _sbase_bins_in_base = [
+      # Always include 'ls'
+      "ls",
+
+      # These are used by Chromium test infrastructure, and need to always be
+      # available.
+      "cat",
+      "sha1sum",
+
+      # These are used by vendor test infrastructure, and need to always be
+      # available.
+      "grep",
+
+      # These are used by test infrastructure, and always need to be available.
+      "mkdir",
+    ]
+    on_demand = []
+    foreach(bin, sbase_binaries) {
+      # Always create the shell_commands entry.
+      shell_commands += [
+        {
+          package = bin
+          components = [ bin ]
+        },
+      ]
+
+      # Add to the base package set if it's in the _sbase_bins_in_base list,
+      # otherwise add it to on_demand
+      _sbase_target = "//third_party/sbase:${bin}_pkg"
+      if (_sbase_bins_in_base != _sbase_bins_in_base + [ bin ] - [ bin ]) {
+        base_packages += [ _sbase_target ]
+      } else {
+        on_demand += [ _sbase_target ]
+      }
+    }
+  }
+
+  core_shards = [
+    # The process_resolver core shard (either the base-resolver or
+    # pkg-resolver variant) should only be present in
+    # the `core_realm_development_access` AIB, but it's required
+    # here to avoid a userdebug and eng variant of that AIB.
+    #
+    # eng uses the pkg-resolver, as opposed to the base-resolver,
+    # to support ephemeral resolution of shell packages.
+    "//src/sys/process-resolver/meta/process_resolver.pkg-resolver.core_shard.cml",
+    "//src/sys/core/meta/core-env-full-resolver.core_shard.cml",
+    "//src/sys/core/meta/unrestricted-storage.core_shard.cml",
+    "//src/sys/tools/debug-dash-launcher/meta/debug_dash_launcher.core_shard.cml",
+    "//src/storage/fs_realm/meta/fs_realm.core_shard.cml",
+  ]
+}
+
+# This is common across all user and userdebug products that include the core
+# realm.
+#
+# This is mutually-exclusive with the `core_realm_eng` AIB.
+#
+assembly_input_bundle("core_realm_user_and_userdebug") {
+  base_packages = [ "//src/sys/pkg/bin/pkg-resolver" ]
+  core_shards = [
+    # user and userdebug only have the base resolver, not the full
+    # resolver.
+    "//src/sys/core/meta/core-env-base-resolver.core_shard.cml",
+
+    # The process_resolver core shard (either the base-resolver or
+    # pkg-resolver variant) should only be present in
+    # the `core_realm_development_access` AIB, but it's required
+    # here to avoid a userdebug and eng variant of that AIB.
+    #
+    # user and userdebug only have the base-resolver, not the
+    # pkg-resolver.
+    "//src/sys/process-resolver/meta/process_resolver.base-resolver.core_shard.cml",
+
+    # Lavapipe is only enabled on eng builds.
+    "//src/sys/core/meta/lavapipe-disabled.core_shard.cml",
+
+    # user and userdebug restrict access to the Storage capability
+    # to registered component ids.
+    "//src/sys/core/meta/restricted-storage.core_shard.cml",
+  ]
+}
+
+# This is the AIB that adds the services necessary for developers to access a
+# target running Fuchsia from their development host using tools like `ffx`.
+#
+# This is included with all eng and userdebug build-type systems.
+#
+assembly_input_bundle("core_realm_development_access") {
+  base_packages = [
+    "//src/sys/process-resolver",
+  ]
+  core_shards = []
+  toolbox_shards = [
+    "//src/sys/tools/debug-dash-launcher/meta/debug_dash_launcher_from_core.toolbox_shard.cml",
+  ]
+  shell_commands = [
+    {
+      package = "scp"
+      components = [ "scp" ]
+    },
+    {
+      package = "snapshot"
+      components = [ "snapshot" ]
+    },
+    {
+      package = "log_listener_shell"
+      components = [
+        "log",
+        "log_listener",
+      ]
+    },
+  ]
+}
+
+# Configuration that goes along with core_realm_development_access which is
+# suitable for userdebug builds.
+assembly_input_bundle("core_realm_development_access_userdebug") {
+
+}
+
+# Configuration that goes along with core_realm_development_access which is
+# suitable for eng builds.
+assembly_input_bundle("core_realm_development_access_eng") {
+
+}
+
+assembly_input_bundle("bootstrap_realm_development_access") {
+  bootfs_packages = [
+    "//src/sys/process-resolver",
+    "//src/sys/tools/debug-dash-launcher",
+  ]
+  bootstrap_shards = [
+    "//src/sys/process-resolver/meta/process_resolver.bootstrap_shard.cml",
+    "//src/sys/tools/debug-dash-launcher/meta/debug_dash_launcher.bootstrap_shard.cml",
+  ]
+  root_shards = [
+    "//src/sys/process-resolver/meta/process_resolver.root_shard.cml",
+    "//src/sys/tools/debug-dash-launcher/meta/debug_dash_launcher.root_shard.cml",
+  ]
+  toolbox_shards = [ "//src/sys/tools/debug-dash-launcher/meta/debug_dash_launcher.toolbox_shard.cml" ]
+}
+
+assembly_input_bundle("bootstrap_realm_vsock_development_access") {
+}
+
+assembly_input_bundle("mdns") {
+
+}
+
+assembly_input_bundle("mdns_fuchsia_device_wired_service") {
+
+}
+
+assembly_input_bundle("core_realm_development_access_rcs_usb") {
+}
+
+# Development and debug support tools for general networking
+assembly_input_bundle("development_support_tools_connectivity_networking") {
+
+}
+
+# Development and debug support tools for wlan
+assembly_input_bundle("development_support_tools_connectivity_wlan") {
+
+}
+
+# Development and debug support tools for the Thread protocol
+assembly_input_bundle("development_support_tools_connectivity_thread") {
+
+}
+
+assembly_input_bundle("radar_proxy_with_injector") {
+  base_packages =
+      [ "//src/devices/radar/bin/radar-proxy:radar-proxy-with-injector" ]
+  core_shards = [ "//src/devices/radar/bin/radar-proxy/meta/radar-proxy-with-injector.core_shard.cml" ]
+}
+
+assembly_input_bundle("radar_proxy_without_injector") {
+  base_packages =
+      [ "//src/devices/radar/bin/radar-proxy:radar-proxy-without-injector" ]
+  core_shards = [ "//src/devices/radar/bin/radar-proxy/meta/radar-proxy-without-injector.core_shard.cml" ]
+}
+
+assembly_input_bundle("feedback_remote_device_id_provider") {
+
+}
+
+assembly_input_bundle("no_remote_feedback_id") {
+
+}
+
+assembly_input_bundle("feedback_large_disk") {
+
+}
+
+assembly_input_bundle("feedback_upload_config") {
+
+}
+
+assembly_input_bundle("feedback_userdebug_config") {
+
+}
+
+assembly_input_bundle("feedback_user_config") {
+
+}
+
+assembly_input_bundle("cobalt_user_config") {
+
+}
+assembly_input_bundle("cobalt_userdebug_config") {
+
+}
+assembly_input_bundle("cobalt_default_config") {
+
+}
+
+assembly_input_bundle("factory_reset_trigger") {
+
+}
+
+########
+#
+# The "standard" AIBs
+#
+# These historically corresponded to the use of "minimal.gni" as a basis for
+# other products.
+#
+# All components here receive InspectSink and LogSink.
+#
+# TODO(https://fxbug.dev/42065169) Move the contents of common_standard to the right
+# feature- or subsystem-specific AIBs (if not to the core realm AIBs).
+#
+# WARNING:  The only way to remove items from this AIB for a given product is to
+# move them to other AIBs that are included by all other products.
+#
+assembly_input_bundle("common_standard") {
+  bootfs_files_labels = [ "//src/sys/core:bootfs" ]
+
+  base_packages = [
+    # Activity
+    "//src/sys/activity",
+  ]
+}
+
+# This is exclusive to userdebug builds on the minimal support level.
+#
+assembly_input_bundle("standard_userdebug") {
+}
+
+# This is common across all eng-mode products, at the minimal or higher service
+# level.
+#
+assembly_input_bundle("standard_eng") {
+  testonly = true
+}
+
+# This is common across all eng-mode and user-debug products, at the minimal or
+# higher service level.
+#
+assembly_input_bundle("standard_userdebug_and_eng") {
+
+}
+
+# Assembly support for memory_monitor (v1).
+assembly_input_bundle("memory_monitor") {
+
+}
+
+# Assembly support for memory_monitor (v1) with memory profiling enabled.
+assembly_input_bundle("memory_monitor_with_memory_sampler") {
+
+}
+
+assembly_input_bundle("memory_monitor_critical_reports") {
+
+}
+
+# Assembly support for memory_monitor2.
+assembly_input_bundle("memory_monitor2") {
+
+}
+
+assembly_input_bundle("memory_monitor_page_refaults") {
+
+}
+
+assembly_input_bundle("detect_user") {
+
+}
+
+########
+#
+# Feature- and Subsystem-specific AIBs
+#
+# These are optionally present in all products that include the `/core` realm
+# (via the `:core_realm` AIB).  Each should list which feature_set_level and
+# build type that it is valid for.
+
+########
+#
+# Bluetooth Support
+
+# Bluetooth profile support: A2DP
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_a2dp") {
+
+}
+
+# For configurations without A2DP support to enable A2DP testing.
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("bluetooth_a2dp_with_consumer") {
+
+}
+
+# Bluetooth profile support: AVRCP
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_avrcp") {
+
+}
+
+# Bluetooth core support
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_core") {
+
+}
+
+# Bluetooth profile support: Device Identification
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_device_id") {
+
+}
+
+# Bluetooth profile support: HFP - Audio Gateway
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_hfp_ag") {
+
+}
+
+# Bluetooth profile support: HFP - Hands Free
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: eng, userdebug
+#
+assembly_input_bundle("bluetooth_hfp_hf") {
+
+}
+
+# Bluetooth profile support: MAP - MCE
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("bluetooth_map_mce") {
+
+}
+
+# Bluetooth snoop support
+#
+# feature_set_levels: minimal
+# build-types: all
+# This AIB provides packages for the Bluetooth snoop configuration which lazily starts. It is
+# mutually exclusive with the `bluetooth_snoop_eager` AIB.
+#
+assembly_input_bundle("bluetooth_snoop_lazy") {
+
+}
+
+# Bluetooth snoop support
+#
+# feature_set_levels: minimal
+# build-types: all
+# This AIB provides packages for the Bluetooth snoop configuration which eagerly starts at device
+# boot. It is mutually exclusive with the `bluetooth_snoop_lazy` AIB.
+#
+assembly_input_bundle("bluetooth_snoop_eager") {
+
+}
+
+# Basic Bluetooth workflows for automated testing and tooling.
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("bluetooth_affordances") {
+
+}
+
+# Support for Pandora Bluetooth test interface server and virtual HCI with Rootcanal.
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("bluetooth_pandora") {
+
+}
+
+#
+# Diagnostics Triage Support
+
+# Triage-detect support for magma arm mali devices
+assembly_input_bundle("diagnostics_triage_detect_mali") {
+
+}
+
+# Driver Framework Support
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("driver_framework_common") {
+  bootfs_packages = [
+    "//src/devices/bin/devfs:package",
+    "//src/devices/bin/driver_manager/devfs:package",
+    "//src/devices/bin/driver-index:package",
+  ]
+  bootstrap_shards = [ "//src/devices/bin/driver_framework/meta/driver_framework.bootstrap_shard.cml" ]
+}
+
+# Driver Framework Support
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("driver_framework_no_instrumentation") {
+  bootfs_packages = [
+    "//src/devices/bin/driver_manager:package",
+    "//src/devices/bin/driver-host:package",
+  ]
+}
+
+# This AIB contains Driver Manager and Driver Host linked with with the Heapdump
+# instrumentation library for memory profiling.
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("driver_framework_with_heapdump") {
+  bootfs_packages = [
+    "//src/devices/bin/driver_manager:package_with_heapdump",
+    "//src/devices/bin/driver-host:package_with_heapdump",
+  ]
+  bootstrap_shards =
+      [ "//src/devices/bin/driver_framework/meta/heapdump.bootstrap_shard.cml" ]
+}
+
+# Full Package Driver Support
+#
+# feature_set_levels: minimal
+# build-types: eng
+#
+assembly_input_bundle("full_drivers") {
+  bootstrap_shards = [
+    "//src/devices/bin/driver_framework/meta/full_drivers.bootstrap_shard.cml",
+  ]
+}
+
+# Core starnix support.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("starnix_support") {
+
+}
+
+# Core adb support. Does not include daemon. Daemon should be included separately.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("usb_adb_function") {
+
+}
+
+# Userspace fastboot over usb support.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("fastbootd_usb_support") {
+  base_packages = [ "//src/firmware/fastboot-usb:package" ]
+  core_shards =
+      [ "//src/firmware/fastboot-usb/meta/fastboot_usb.core_shard.cml" ]
+  base_driver_packages = [
+    {
+      package_target = "//src/firmware/drivers/usb-fastboot-function:pkg"
+      driver_components = [ "meta/usb-fastboot-function.cm" ]
+    },
+  ]
+}
+
+# Core Nanohub support. Does not include driver. Driver should be included separately.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("nanohub_support") {
+
+}
+
+# Core FastRPC support. Does not include driver. Driver should be included separately.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: standard
+# valid build-types: all
+#
+assembly_input_bundle("fastrpc_support") {
+
+}
+
+# hvdcp_opti support. Does not include driver. Driver should be included separately.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("hvdcp_opti_support") {
+
+}
+
+# This AIB enables minimal testing support for bootstrap environments, and is meant to be used with
+# the `bootstrap_eng` AIB.
+#
+# This includes testing support in the bootfs packages.
+assembly_input_bundle("testing_support_bootstrap") {
+  testonly = true
+
+  bootfs_packages = [
+    # The test runner command.
+    "//src/sys/run_test_suite:package",
+
+    # test-manager and all of its runners, dependencies, and testing realms
+    # are in the same package and loaded using relative urls.
+    "//src/sys/test_manager:pkg_for_bootstrap",
+  ]
+  bootstrap_shards = [
+    "//src/sys/test_manager/meta/test_manager.bootstrap_shard.cml",
+    "//src/sys/testing/meta/test_realm.bootstrap_shard.cml",
+  ]
+
+  shell_commands = [
+    {
+      bootfs_package = true
+      package = "run-test-suite"
+      components = [ "run-test-suite" ]
+    },
+  ]
+}
+
+# This AIB enables tracing support for userdebug configs
+assembly_input_bundle("tracing") {
+
+}
+
+# This AIB enables testing support, and is meant to be used with either the
+# `common_standard_eng` and `common_standard_userdebug` AIBs.
+#
+# This includes testing support in the platform `base` package set, not just
+# via `universe`
+assembly_input_bundle("testing_support") {
+
+}
+
+# Basic camera support
+#
+assembly_input_bundle("camera") {
+
+}
+
+assembly_input_bundle("factory_data") {
+
+}
+
+# AIB containing bootfs resources needed by all fshost variants
+#
+# There are "pervasively routed" capability shards included here because there
+# is currently no better mechanism for providing them to the fshost component itself.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_common") {
+  bootstrap_shards = [ "//src/storage/fshost/meta/fshost.bootstrap_shard.cml" ]
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      packages = [ "//src/storage/fshost:pkg" ]
+      components = [
+        {
+          component_name = "fshost"
+          shards = [
+            "//src/storage/fshost/meta/base_fshost.cml",
+            "//src/storage/lib/fs_management/client.shard.cml",
+            "//src/storage/fshost/meta/config.cml",
+          ]
+        },
+      ]
+      component_includes = [
+        {
+          source = "//sdk/lib/inspect/client.shard.cml"
+          destination = "inspect/client.shard.cml"
+        },
+        {
+          source = "//sdk/lib/inspect/offer.shard.cml"
+          destination = "inspect/offer.shard.cml"
+        },
+        {
+          source = "//sdk/lib/inspect/use.shard.cml"
+          destination = "inspect/use.shard.cml"
+        },
+        {
+          source = "//sdk/lib/syslog/client.shard.cml"
+          destination = "syslog/client.shard.cml"
+        },
+        {
+          source = "//sdk/lib/syslog/offer.shard.cml"
+          destination = "syslog/offer.shard.cml"
+        },
+        {
+          source = "//sdk/lib/syslog/use.shard.cml"
+          destination = "syslog/use.shard.cml"
+        },
+        {
+          source = "//src/storage/lib/fs_management/client.shard.cml"
+          destination = "src/storage/lib/fs_management/client.shard.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/fxblob_fshost_base.shard.cml"
+          destination = "src/storage/fshost/meta/fxblob_fshost_base.shard.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/non_storage_host_gpt.shard.cml"
+          destination = "src/storage/fshost/meta/non_storage_host_gpt.shard.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/storage_host_base.shard.cml"
+          destination = "src/storage/fshost/meta/storage_host_base.shard.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/storage_host_gpt.shard.cml"
+          destination = "src/storage/fshost/meta/storage_host_gpt.shard.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/storage_host_fvm.cml"
+          destination = "src/storage/fshost/meta/storage_host_fvm.cml"
+        },
+        {
+          source = "//src/storage/fshost/meta/storage_host_fvm_base.shard.cml"
+          destination =
+              "src/storage/fshost/meta/storage_host_fvm_base.shard.cml"
+        },
+        {
+          source = "//sdk/lib/trace/client.shard.cml"
+          destination = "trace/client.shard.cml"
+        },
+        {
+          source = "//sdk/lib/trace/offer.shard.cml"
+          destination = "trace/offer.shard.cml"
+        },
+        {
+          source = "//sdk/lib/trace/use.shard.cml"
+          destination = "trace/use.shard.cml"
+        },
+      ]
+    },
+  ]
+}
+
+# AIB adding eng-build debug capabilities to fshost.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: eng
+#
+assembly_input_bundle("fshost_eng") {
+  testonly = true
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [ "//src/storage/fshost/meta/eng_fshost.cml" ]
+        },
+      ]
+    },
+  ]
+  bootfs_files_labels = [
+    "//src/devices/block/bin/biotime:bootfs",
+    "//src/devices/block/bin/gpt:bootfs",
+    "//src/devices/block/bin/iochk:bootfs",
+    "//src/devices/block/bin/iotime:bootfs",
+    "//src/devices/block/bin/lsblk:bootfs",
+  ]
+}
+
+# AIB that stubs out eng-build debug capabilities for non-eng builds
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: eng
+#
+assembly_input_bundle("fshost_non_eng") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [ "//src/storage/fshost/meta/non_eng_fshost.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# AIB adding recovery capabilities to fshost.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_recovery") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [ "//src/storage/fshost/meta/recovery_fshost.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# AIB that stubs out recovery capabilities for builds that don't require recovery capabilities.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_non_recovery") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [ "//src/storage/fshost/meta/non_recovery_fshost.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# AIB adding support for storage, needed by all fshost variants that use anything more than bootfs
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_storage") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [ "//src/storage/fshost/meta/core_fshost.cml" ]
+        },
+      ]
+    },
+  ]
+  bootfs_packages = [ "//src/storage/memfs:package" ]
+}
+
+# AIB for fshost's storage-host configuration with GPT+Fxfs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_storage_host_fxfs") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [
+            "//src/storage/fshost/meta/storage_host_base.shard.cml",
+            "//src/storage/fshost/meta/storage_host_gpt.shard.cml",
+            "//src/storage/fshost/meta/fxblob_fshost.cml",
+            "//src/storage/fshost/meta/fxblob_fshost_base.shard.cml",
+          ]
+        },
+      ]
+    },
+  ]
+  bootfs_packages = [
+    "//src/storage/crypt/fxfs:package",
+    "//src/storage/fxfs:package",
+    "//src/storage/gpt/component:package",
+  ]
+}
+
+# AIB for fshost's storage-host configuration with GPT+FVM+Minfs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_storage_host_gpt_fvm_minfs") {
+
+}
+
+# AIB for fshost's storage-host configuration with GPT+FVM+F2fs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_storage_host_gpt_fvm_f2fs") {
+
+}
+
+# AIB for fshost's storage-host configuration with FVM+Minfs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_storage_host_fvm_minfs") {
+
+}
+
+# AIB containing drivers and fshost shards needed for non-storage-host configurations.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_non_storage_host") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards =
+              [ "//src/storage/fshost/meta/non_storage_host_gpt.shard.cml" ]
+        },
+      ]
+    },
+  ]
+  boot_driver_packages = [
+    {
+      package_target = "//src/devices/block/drivers/ramdisk:package"
+      driver_components = [ "meta/ramdisk.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/gpt:package"
+      driver_components = [ "meta/gpt.cm" ]
+    },
+    {
+      package_target = "//src/storage/fvm/driver:package"
+      driver_components = [ "meta/fvm.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/zxcrypt:package"
+      driver_components = [ "meta/zxcrypt.cm" ]
+    },
+  ]
+}
+
+# AIB containing the fshost with fxfs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_fxfs") {
+
+}
+
+# AIB containing fshost with an fvm and blobfs only.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_fvm") {
+
+}
+
+# AIB containing fshost with an fvm and fxfs to hold the data.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_fvm_fxfs") {
+
+}
+
+# AIB containing fshost support for provisioning fxfs.
+# Should be included with fshost_fxfs when migration is necessary.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+# requires: fshost_fxfs
+#
+assembly_input_bundle("fshost_provision_fxfs") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards =
+              [ "//src/storage/fshost/meta/provision_fxfs_fshost.shard.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# AIB containing fshost support for minfs. Not compatible with fxfs.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_fvm_minfs") {
+
+}
+
+# AIB containing fshost support for minfs-to-fxfs migration.
+# Should be included with fshost_fxfs_fxblob or fshost_fxfs when migration
+# is necessary.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+# requires: one of fshost_fxfs*
+#
+assembly_input_bundle("fshost_fvm_minfs_migration") {
+
+}
+
+# AIB containing fshost support for f2fs
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: all
+# valid build-types: all
+#
+assembly_input_bundle("fshost_fvm_f2fs") {
+  compiled_packages = [
+    {
+      bootfs_package = true
+      name = "fshost"
+      components = [
+        {
+          component_name = "fshost"
+          shards = [
+            "//src/storage/fshost/meta/fvm_f2fs_fshost.cml",
+            "//src/storage/fshost/meta/fvm_f2fs_fshost_base.shard.cml",
+          ]
+        },
+      ]
+    },
+  ]
+  bootfs_packages = [ "//src/storage/f2fs/bin:package" ]
+}
+
+# Automatic garbage collection for mutable storage
+#
+# feature_set_levels: minimal
+# build-types:all
+#
+assembly_input_bundle("storage_cache_manager") {
+  base_packages = [ "//src/sys/cache_manager" ]
+  core_shards = [ "//src/sys/cache_manager/meta/cache_manager.core_shard.cml" ]
+}
+
+assembly_input_bundle("system_update_checker") {
+  testonly = true
+  base_packages = [ "//src/sys/pkg/bin/system-update-checker" ]
+  core_shards = [ "//src/sys/pkg/bin/system-update-checker/meta/system_update_checker.core_shard.cml" ]
+  compiled_packages = [
+    {
+      name = "system-update-realm"
+      components = [
+        {
+          component_name = "system-update-realm"
+          shards = [ "//src/sys/pkg/bin/system-update-checker/meta/system_update_checker.system_update_shard.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+assembly_input_bundle("omaha_client") {
+
+}
+
+assembly_input_bundle("omaha_client_empty_eager_config") {
+  config_data = [
+    {
+      package_name = "omaha-client"
+      label = "//src/sys/pkg/bin/omaha-client:empty_eager_package_config"
+      files = [
+        {
+          source = "$root_build_dir/gen/src/sys/pkg/bin/omaha-client/empty_eager_package_config/omaha_client/eager_package_config.json"
+          destination = "eager_package_config.json"
+        },
+      ]
+    },
+    {
+      package_name = "pkg-resolver"
+      label = "//src/sys/pkg/bin/omaha-client:empty_eager_package_config"
+      files = [
+        {
+          source = "$root_build_dir/gen/src/sys/pkg/bin/omaha-client/empty_eager_package_config/pkg_resolver/eager_package_config.json"
+          destination = "eager_package_config.json"
+        },
+      ]
+    },
+  ]
+}
+
+# Used on builds that do not include an update checker, i.e. neither system_update_checker nor omaha_client.
+# This is needed to expose the update protocols from `void` in #system-update.
+assembly_input_bundle("no_update_checker") {
+  compiled_packages = [
+    {
+      name = "system-update-realm"
+      components = [
+        {
+          component_name = "system-update-realm"
+          shards =
+              [ "//src/sys/pkg/meta/no_update_checker.system_update_shard.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+# Include the system-update-configurator component as part of the SWD subsystem.
+assembly_input_bundle("system_update_configurator") {
+  base_packages = [ "//src/sys/pkg/bin/system-update-configurator" ]
+  core_shards =
+      [ "//src/sys/pkg/bin/system-update-configurator/meta/core-shard.cml" ]
+  compiled_packages = [
+    {
+      name = "system-update-realm"
+      components = [
+        {
+          component_name = "system-update-realm"
+          shards = [ "//src/sys/pkg/bin/system-update-configurator/meta/system-update-shard.cml" ]
+        },
+      ]
+    },
+  ]
+}
+
+assembly_input_bundle("pkgfs_disable_executability_restrictions") {
+  system_packages =
+      [ "//src/sys/pkg/bin/pkg-cache:disable-executability-restrictions" ]
+}
+
+# AIB to enable virtualization support.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("virtualization_support") {
+  if (current_cpu != "riscv64") {
+    base_packages = [ "//src/virtualization/bin/vmm_launcher" ]
+    shell_commands = [
+      {
+        package = "guest"
+        components = [ "guest" ]
+      },
+    ]
+    core_shards = [
+      "//src/virtualization/bin/vmm_launcher/meta/vmm_launcher.core_shard.cml",
+      "//src/virtualization/bin/guest_manager/meta/debian_guest_manager.core_shard.cml",
+      "//src/virtualization/bin/guest_manager/meta/termina_guest_manager.core_shard.cml",
+      "//src/virtualization/bin/guest_manager/meta/zircon_guest_manager.core_shard.cml",
+    ]
+  }
+}
+
+# AIB to enable running Fuchsia as a virtualized guest.
+#
+# optional: product must specify its inclusion
+# valid feature_set_levels: minimal
+# valid build-types: all
+#
+assembly_input_bundle("vsock_service") {
+
+}
+
+assembly_input_bundle("vsock_service_bootstrap") {
+
+}
+
+# AIB to include Netstack2 as the netstack for use by base networking.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("netstack2") {
+
+}
+
+# Netstack3 as the netstack for use by base networking.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+# To be used in conjunction with netstack3_packages or netstack3_packages_gub.
+#
+assembly_input_bundle("netstack3") {
+
+}
+
+# Netstack3 packages without unified binary.
+#
+# This AIB provides packages for the netstack3 configuration. It is mutually
+# exclusive with netstack3_packages_gub.
+assembly_input_bundle("netstack3_packages") {
+
+}
+
+# Netstack3 packages without unified binary.
+#
+# This AIB provides space-saving equivalent packages for the netstack3
+# configuration as found in netstack3_packages. It is mutually exclusive with
+# netstack3_packages.
+assembly_input_bundle("netstack3_packages_gub") {
+
+}
+
+# Enable netpol network-socket-proxy. Either this or
+# network-socket-proxy-disabled must be included.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+# To be used in conjunction with socket_proxy_packages.
+#
+assembly_input_bundle("socket-proxy-enabled") {
+
+}
+
+# Disable netpol network-socket-proxy. Either this or
+# network-socket-proxy-enabled must be included.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("socket-proxy-disabled") {
+
+}
+
+# Netpol socket-proxy packages without unified binary.
+#
+# This AIB provides packages for the socket-proxy-enabled configuration.
+assembly_input_bundle("socket_proxy_packages") {
+
+}
+
+# Netstack-migration as the netstack for use by base networking.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+# Must be used in conjunction with netstack_migration_packages or
+# netstack_migration_packages_gub.
+assembly_input_bundle("netstack_migration") {
+
+}
+
+# Netstack migration packages without unified binary.
+#
+# This AIB provides packages for the netstack_migration configuration. It is
+# mutually exclusive with netstack_migration_packages_gub.
+assembly_input_bundle("netstack_migration_packages") {
+
+}
+
+# Netstack migration packages with unified binary.
+#
+# This AIB provides packages for the netstack_migration configuration. It is
+# mutually exclusive with netstack_migration_packages.
+assembly_input_bundle("netstack_migration_packages_gub") {
+
+}
+
+# Includes network-tun functionality.
+assembly_input_bundle("network_tun") {
+
+}
+
+# Includes thread LoWPAN functionality.
+assembly_input_bundle("thread_lowpan") {
+
+}
+
+# WLAN policy component
+#
+# feature_set_levels: utility, minimal
+# build-types: all
+#
+# Not included in utility + user by default, but otherwise is included.
+assembly_input_bundle("wlan_policy") {
+
+}
+
+# WLAN development support
+#
+# feature_set_levels: utility, minimal
+# build-types: eng, userdebug
+#
+assembly_input_bundle("wlan_development") {
+
+}
+
+# WLAN support for WEP and WPA
+#
+# feature_set_levels: utility, minimal
+# build-types: all
+#
+# Not included in utility + user by default, but otherwise is included.
+assembly_input_bundle("wlan_legacy_privacy_support") {
+
+}
+
+# WLAN support for WPA2 and later
+#
+# feature_set_levels: utility, minimal
+# build-types: all
+#
+# Not included in utility + user by default, but otherwise is included.
+assembly_input_bundle("wlan_contemporary_privacy_only_support") {
+
+}
+
+# WLAN support for drivers that provide their own MAC
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("wlan_fullmac_support") {
+
+}
+
+# WLAN support for drivers that utilize a software MAC
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("wlan_softmac_support") {
+
+}
+
+# WLAN support for interfacing with starnix.
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("wlan_wlanix") {
+
+}
+
+# Emergency Location provider
+#
+# feature_set_levels: standard
+# build-types: all
+assembly_input_bundle("location_emergency") {
+
+}
+
+# Intel High-Definition Audio class driver
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("intel_hda") {
+
+}
+
+# Support for interactive debugging/development of platform audio
+#
+# feature_set_levels: standard
+# build-types: eng
+#
+assembly_input_bundle("audio_development_support") {
+
+}
+
+# Tools for interactive debugging/development of audio drivers
+#
+# feature_set_levels: standard (requires AIB "audio_development_support")
+# build-types: eng
+#
+assembly_input_bundle("audio_driver_development_tools") {
+
+}
+
+# Tools for interactive debugging/development of platform full-stack audio
+#
+# feature_set_levels: standard (requires AIB "audio_core")
+# build-types: eng
+#
+assembly_input_bundle("audio_full_stack_development_tools") {
+
+}
+
+# Component that manages platform audio devices
+#
+# feature_set_levels: standard
+# build-types: all
+#
+assembly_input_bundle("audio_device_registry") {
+
+}
+assembly_input_bundle("audio_device_registry_demand") {
+
+}
+assembly_input_bundle("audio_device_registry_eager") {
+
+}
+
+# Component that routes audio on Smart Displays
+#
+# feature_set_levels: standard
+# build-types: all
+#
+assembly_input_bundle("audio_core") {
+
+}
+
+assembly_input_bundle("audio_core_routing") {
+
+}
+
+assembly_input_bundle("audio_core_use_adc_device") {
+
+}
+
+# Component that plays audio files using audio_core protocols.
+#
+# feature_set_levels: standard (requires AIB "audio_core")
+# build-types: all
+#
+assembly_input_bundle("soundplayer") {
+
+}
+
+# Platform-provided video and audio decoders and encoders.
+#
+# feature_set_levels: standard
+# build-types: all
+#
+assembly_input_bundle("media_codecs") {
+
+}
+
+assembly_input_bundle("video_development_support") {
+
+}
+
+# Service that allows active media players (sessions) to be published and discovered.
+#
+# feature_set_levels: standard
+# build-types: all
+#
+assembly_input_bundle("media_sessions") {
+
+}
+
+# Session manager support
+#
+# feature_set_levels: minimal
+# build-types: all
+assembly_input_bundle("session_manager") {
+
+}
+
+# Element manager support
+#
+# feature_set_levels: minimal
+# build-types: all
+assembly_input_bundle("element_manager") {
+
+}
+
+# UI support
+#
+# feature_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("ui") {
+
+}
+
+# UI support for eng build types
+#
+# feature_set_levels: minimal
+# build-types: eng
+#
+icu_assembly_input_bundle("ui_eng") {
+
+}
+
+# UI support for user and userdebug build types
+#
+# feature_set_levels: minimal
+# build-types: user, userdebug
+#
+icu_assembly_input_bundle("ui_user_and_userdebug") {
+
+}
+
+# UI support for eng build types
+#
+# feature_set_levels: minimal
+# build-types: eng
+#
+assembly_input_bundle("ui_package_eng") {
+
+}
+
+# UI support for user and userdebug build types
+#
+# feature_set_levels: minimal
+# build-types: user, userdebug
+#
+assembly_input_bundle("ui_package_user_and_userdebug") {
+
+}
+
+# UI support for builds wants synthetic device support
+#
+# Use PlatformUiConfig.with_synthetic_device_support to select this bundle
+# over ui_package_eng / ui_package_user_and_userdebug.
+#
+# feature_set_levels: minimal
+# build-types: eng, userdebug
+#
+assembly_input_bundle(
+    "ui_package_eng_userdebug_with_synthetic_device_support") {
+  flexible_packages = [ "//src/ui:ui_with_synthetic_device_support_package" ]
+}
+
+# Fan support
+#
+# feature_set_levels: utility, minimal
+# build-types: all
+#
+assembly_input_bundle("fan") {
+  base_packages = [ "//src/devices/thermal/bin/fan-controller" ]
+  core_shards = [ "//src/devices/thermal/bin/fan-controller/meta/fan-controller.core_shard.cml" ]
+}
+
+# Battery support
+#
+# feature_set_levels: utility, minimal
+# build-types: all
+#
+assembly_input_bundle("battery_manager") {
+  base_packages = [ "//src/power/battery-manager" ]
+  core_shards =
+      [ "//src/power/battery-manager/meta/battery_manager.core_shard.cml" ]
+}
+
+# TopologyTestDaemon support
+#
+# feature_set_levels: all
+# build-types: eng
+#
+assembly_input_bundle("topology_test_daemon") {
+  testonly = true
+  base_packages = [ "//src/power/testing/topology-test-daemon:package" ]
+  core_shards = [ "//src/power/testing/topology-test-daemon/meta/topology-test-daemon.core_shard.cml" ]
+}
+
+# Power metrics recorder support
+#
+# feature_set_levels: minimal
+# build-types: all
+assembly_input_bundle("power_metrics_recorder") {
+  base_packages = [ "//src/power/metrics-logger:metrics-logger-standalone-pkg" ]
+  core_shards = [
+    "//src/power/metrics-logger/meta/metrics-logger-standalone.core_shard.cml",
+  ]
+}
+
+# Sensors support
+#
+# features_set_levels: utility, minimal
+# build-types: all
+#
+assembly_input_bundle("sensors_framework") {
+
+}
+
+# Sensor playback support.
+#
+# features_set_levels: utility, minimal
+# build-types: eng
+#
+assembly_input_bundle("sensors_framework_eng") {
+
+}
+
+# Brightness Manager support
+#
+# features_set_levels: minimal
+# build-types: all
+#
+assembly_input_bundle("brightness_manager") {
+
+}
+
+# Legacy Power Framework support. Avoids including more modern power framework components.
+#
+# feature_set_levels: all
+# build-types: all
+#
+assembly_input_bundle("legacy_power_framework") {
+  bootfs_packages = [ "//src/power/power-manager:package" ]
+  bootstrap_shards = [ "//src/power/meta/power-framework.shard.cml" ]
+}
+
+# Power Framework CPU Manager.
+#
+# feature_set_levels: all
+# build-types: all
+#
+assembly_input_bundle("cpu_manager") {
+  bootfs_packages = [ "//src/power/cpu-manager:package" ]
+  bootstrap_shards = [ "//src/power/meta/cpu-manager.bootstrap_shard.cml" ]
+}
+
+# Power Framework System Activity Governor.
+#
+# feature_set_levels: all
+# build-types: eng, userdebug
+#
+assembly_input_bundle("power_framework_sag") {
+  bootfs_packages = [ "//src/power/system-activity-governor:package" ]
+  bootstrap_shards = [ "//src/power/meta/sag.shard.cml" ]
+}
+
+# Power Framework power broker.
+#
+# feature_set_levels: all except embeddable
+# build-types: eng, userdebug
+#
+assembly_input_bundle("power_framework_broker") {
+  bootfs_packages = [ "//src/power/broker:package" ]
+}
+
+# Power Framework System Activity Governor for testing. This provides extra controls over the
+# internal state that should only happen for testing.
+#
+# feature_set_levels: all except embeddable
+# build-types: eng
+#
+assembly_input_bundle("power_framework_testing_sag") {
+  bootfs_packages = [
+    "//src/power/system-activity-governor:config-use-suspender",
+    "//src/power/system-activity-governor:config-wait-for-token",
+    "//src/power/system-activity-governor/fake:package",
+    "//src/power/testing/fake-suspend:fake-suspend-pkg",
+  ]
+}
+
+# An AIB for our power test related platform drivers.
+assembly_input_bundle("power_test_platform_drivers") {
+  boot_driver_packages = [
+    {
+      package_target = "//src/power/testing/system-integration/example/test-driver:power-system-integration-example-test-driver"
+      driver_components =
+          [ "meta/power-system-integration-example-test-driver.cm" ]
+    },
+  ]
+}
+
+# Power framework cli tools and ffx power support components
+#
+# feature_set_levels: utility
+# build-types: eng, userdebug
+#
+assembly_input_bundle("power_framework_development_support") {
+  bootfs_packages = []
+  base_packages = [
+    "//src/devices/hrtimer/bin:hrtimer-ctl",
+    "//src/power/system-activity-governor-controller:package",
+  ]
+
+  # When the power framework becomes available on user builds by default,
+  # these tools should be moved to core_realm_development_access
+  core_shards = [ "//src/power/system-activity-governor-controller/meta/system-activity-governor-controller.core_shard.cml" ]
+
+  shell_commands = [
+    {
+      bootfs_package = true
+      package = "powerutil"
+      components = [ "powerutil" ]
+    },
+    {
+      package = "hrtimer-ctl"
+      components = [ "hrtimer-ctl" ]
+    },
+  ]
+}
+
+# Example assembly input bundle for testing
+#
+# Restricted for testing assembly itself (and to provide example code)
+#
+assembly_input_bundle("example_assembly_bundle") {
+
+}
+
+########
+#
+# Hardware Support AIBs
+#
+# These are used to provide support for specific hardware
+
+# Emulator Support
+#
+# This is the "emulator support" bundle, which provides the kernel that can be
+# booted by an emulator, and which knows how to then boot the Fuchsia kernel
+# itself (Zircon).
+#
+assembly_input_bundle("emulator_support") {
+  qemu_kernel = qemu_boot_shim.path
+  deps = qemu_boot_shim.deps
+}
+
+assembly_input_bundle("no_intl_timezones") {
+
+}
+
+# Assembly may select at most one bundle with `intl_services` name prefix.
+icu_assembly_input_bundle("intl_services") {
+
+}
+
+# Assembly may select at most one bundle with `intl_services` name prefix.
+icu_assembly_input_bundle("intl_services_small") {
+
+}
+
+# Assembly may select at most one bundle with `intl_services` name prefix.
+icu_assembly_input_bundle("intl_services_small_with_timezone") {
+
+}
+
+icu_assembly_input_bundle("setui") {
+
+}
+
+icu_assembly_input_bundle("setui_with_camera") {
+
+}
+
+# Legacy fonts setup: fonts sourced from config-data.
+assembly_input_bundle("fonts") {
+
+}
+
+# Hermetic fonts setup: fonts sourced from a component.
+assembly_input_bundle("fonts_hermetic") {
+
+}
+
+assembly_input_bundle("tee_manager") {
+
+}
+
+# Static resources files to make available to product assembly subsystems.
+assembly_resources_directory("resources") {
+  sources = [
+    "//src/sys/core/core_component_id_index.json5",
+    build_info_files.version,
+    "//src/sys/component_manager/configs/bootfs_config.json5",
+    "//src/lib/assembly/platform_configuration/src/subsystems/meta/tee-clients.core_shard.cml",
+  ]
+  deps = [ "//build/info:version" ]
+}
+
+# Sets a low timeout for rebooting when the device runs out-of-memory.
+assembly_input_bundle("kernel_oom_reboot_timeout_low") {
+  kernel_cmdline = [ "kernel.oom.reboot-timeout-ms=8000" ]
+}
+
+# Enables jobkilling when the device runs out-of-memory.
+assembly_input_bundle("kernel_oom_behavior_jobkill") {
+  kernel_cmdline = [ "kernel.oom.behavior=jobkill" ]
+}
+
+# Disable kernel oom handling behavior.
+assembly_input_bundle("kernel_oom_behavior_disable") {
+  kernel_cmdline = [ "kernel.oom.enable=false" ]
+}
+
+# Enables log output to legacy serial console.
+assembly_input_bundle("kernel_serial_legacy") {
+  kernel_cmdline = [ "kernel.serial=legacy" ]
+}
+
+# Enables in kernel compression of anonymous memory with some common configuration options.
+assembly_input_bundle("kernel_anonymous_memory_compression") {
+  kernel_cmdline = [
+    "kernel.compression.strategy=lz4",
+    "kernel.compression.storage-strategy=slot",
+    "kernel.compression.reclaim_anonymous=true",
+    "kernel.compression.reclaim_zero_forks=true",
+    "kernel.compression.at_memory_pressure=true",
+  ]
+}
+
+# Enables in kernel contiguous physical pages with some common configuration options.
+assembly_input_bundle("kernel_contiguous_physical_pages") {
+  # Physical page loaning and borrowing.
+  #
+  # "k ppb stats" (see also "k ppb help") can be used to check whether the
+  # vast majority of loaned pages are absorbed by using them for pager-backed
+  # VMOs when running a relevant workload (not just mostly idle), or if some
+  # loaned pages remain stranded even as the system approaches OOM. As long as
+  # loaned free pages hits a low fraction of this value before any overall
+  # OOM, pages aren't being stranded when it really matters.
+  kernel_cmdline = [
+    "kernel.ppb.loan=true",
+    "kernel.ppb.borrow-on-mru=true",
+    "kernel.ppb.replace-on-unloan=true",
+  ]
+}
+
+# Extends compression to happen eagerly as part of queue rotation, only has meaning if
+# "kernel_compression" is also included.
+assembly_input_bundle("kernel_anonymous_memory_compression_eager_lru") {
+  kernel_cmdline = [ "kernel.page-scanner.lru-action=compress_only" ]
+}
+
+# Makes the kernel age pages faster; this allows more pages to be reclaimed by reducing the working
+# set.
+assembly_input_bundle("kernel_page_scanner_aging_fast") {
+  kernel_cmdline = [ "kernel.page-scanner.min-aging-interval-ms=0" ]
+}
+
+assembly_input_bundle("kernel_logs_in_reboot_info") {
+  kernel_cmdline = [ "kernel.render-dlog-to-crashlog=true" ]
+}
+
+assembly_input_bundle("kernel_arm64_event_stream_disable") {
+  kernel_cmdline = [ "kernel.arm64.event-stream.enable=false" ]
+}
+
+assembly_input_bundle("kernel_page_table_eviction_never") {
+  kernel_cmdline = [ "kernel.page-scanner.page-table-eviction-policy=never" ]
+}
+
+assembly_input_bundle("kernel_page_table_eviction_on_request") {
+  kernel_cmdline =
+      [ "kernel.page-scanner.page-table-eviction-policy=on_request" ]
+}
+
+# Assembly selects whether to include this AIB or not.
+assembly_input_bundle("zoneinfo") {
+
+}
+
+# Assembly support for performing factory resets
+#
+# feature set levels: standard (always), utility (optionally)
+# build types: all
+assembly_input_bundle("factory_reset") {
+
+}
+
+assembly_input_bundle("factory_reset_tee") {
+
+}
+
+assembly_input_bundle("factory_reset_no_tee") {
+
+}
+
+# Assembly support for recovery-fdr
+assembly_input_bundle("recovery_fdr") {
+
+}
+
+assembly_input_bundle("recovery_android") {
+
+}
+
+assembly_input_bundle("session_manager_enable_pkg_cache") {
+
+}
+
+assembly_input_bundle("session_manager_disable_pkg_cache") {
+
+}
+
+# Includes GNSS functionality.
+assembly_input_bundle("gnss") {
+
+}

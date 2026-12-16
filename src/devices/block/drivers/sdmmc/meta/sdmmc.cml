@@ -1,0 +1,72 @@
+// Copyright 2022 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    include: [
+        "inspect/client.shard.cml",
+        "syslog/client.shard.cml",
+    ],
+    program: {
+        runner: "driver",
+        binary: "driver/sdmmc.so",
+        bind: "meta/bind/sdmmc.bindbc",
+        default_dispatcher_opts: [ "allow_sync_calls" ],
+        allowed_scheduler_roles: [ "fuchsia.devices.block.drivers.sdmmc.worker" ],
+        colocate: "true",
+    },
+    capabilities: [
+        { service: "fuchsia.hardware.block.volume.Service" },
+        { service: "fuchsia.hardware.power.PowerTokenService" },
+        { service: "fuchsia.hardware.rpmb.Service" },
+        { service: "fuchsia.hardware.sdio.Service" },
+        { service: "fuchsia.hardware.sdio.DriverService" },
+        { service: 'fuchsia.driver.compat.Service' },
+    ],
+    use: [
+        {
+            config: "fuchsia.power.SuspendEnabled",
+            key: "enable_suspend",
+            type: "bool",
+        },
+        {
+            config: "fuchsia.power.StoragePowerManagementEnabled",
+            key: "storage_power_management_enabled",
+            type: "bool",
+        },
+
+        // START: Power-related capabilities, some used by
+        // //sdk/lib/driver/power/ccp
+        {
+            protocol: [
+                "fuchsia.power.broker.Topology",
+                "fuchsia.power.system.ActivityGovernor",
+                "fuchsia.power.system.CpuElementManager",
+            ],
+        },
+        { service: "fuchsia.hardware.power.PowerTokenService" },
+
+        // END
+        { service: "fuchsia.hardware.sdmmc.SdmmcService" },
+        { service: "fuchsia.hardware.sdmmc.SdmmcMetadata" },
+        {
+            service: 'fuchsia.driver.compat.Service',
+            availability: 'optional',
+        },
+    ],
+    expose: [
+        {
+            service: [
+                "fuchsia.hardware.block.volume.Service",
+                "fuchsia.hardware.power.PowerTokenService",
+                "fuchsia.hardware.rpmb.Service",
+                "fuchsia.hardware.sdio.DriverService",
+                "fuchsia.hardware.sdio.Service",
+            ],
+            from: "self",
+        },
+        {
+            service: 'fuchsia.driver.compat.Service',
+            from: 'self',
+        },
+    ],
+}

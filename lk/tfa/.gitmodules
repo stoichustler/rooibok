@@ -1,0 +1,37 @@
+[submodule "dtc"]
+	path = contrib/dtc
+	url = https://git.kernel.org/pub/scm/utils/dtc/dtc.git
+	shallow = true
+[submodule "libtl"]
+	path = contrib/libtl
+	url = https://review.trustedfirmware.org/shared/transfer-list-library
+	shallow = true
+[submodule "libeventlog"]
+	path = contrib/libeventlog
+	url = https://review.trustedfirmware.org/shared/libEventLog
+	shallow = true
+[submodule "contrib/libtpm"]
+	path = contrib/libtpm
+	url = https://review.trustedfirmware.org/shared/libTPM
+	shallow = true
+[submodule "mbed-tls"]
+	path = contrib/mbed-tls
+	url = https://github.com/Mbed-TLS/mbedtls.git
+	shallow = true
+[submodule "contrib/mv-ddr"]
+	path = contrib/mv-ddr
+	url = https://github.com/MarvellEmbeddedProcessors/mv-ddr-marvell.git
+	# the repository autogenerates mv_ddr_build_message.c which is untracked
+	ignore = untracked
+[submodule "qcbor"]
+	path = contrib/qcbor
+	url = https://github.com/laurencelundblade/QCBOR.git
+	shallow = true
+[submodule "zlib"]
+	path = contrib/zlib
+	url = https://github.com/madler/zlib.git
+	shallow = true
+[submodule "contrib/mcuboot"]
+	path = contrib/mcuboot
+	url = https://github.com/mcu-tools/mcuboot.git
+	shallow = true

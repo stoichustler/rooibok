@@ -1,0 +1,149 @@
+// Copyright 2020 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+use super::metrics;
+use fidl_fuchsia_update_installer_ext::{Initiator as ExtInitiator, Options};
+use std::time::{Instant, SystemTime};
+
+/// Configuration for an update attempt.
+#[derive(PartialEq, Eq, Clone)]
+pub struct Config {
+    pub(super) initiator: Initiator,
+    pub update_url: url::Url,
+    pub should_write_recovery: bool,
+    pub(super) start_time: SystemTime,
+    pub(super) start_time_mono: Instant,
+    pub allow_attach_to_existing_attempt: bool,
+    pub signature: Option<Vec<u8>>,
+}
+
+impl Config {
+    /// Constructs update configuration from url, options and signature.
+    pub fn new(update_url: url::Url, options: Options, signature: Option<Vec<u8>>) -> Self {
+        let start_time = SystemTime::now();
+        let start_time_mono =
+            metrics::system_time_to_monotonic_time(start_time).unwrap_or_else(Instant::now);
+
+        Self {
+            initiator: options.initiator.into(),
+            update_url,
+            should_write_recovery: options.should_write_recovery,
+            start_time,
+            start_time_mono,
+            allow_attach_to_existing_attempt: options.allow_attach_to_existing_attempt,
+            signature,
+        }
+    }
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("initiator", &self.initiator)
+            .field("update_url", &self.update_url.to_string())
+            .field("should_write_recovery", &self.should_write_recovery)
+            .field("start_time", &chrono::DateTime::<chrono::Utc>::from(self.start_time))
+            .field("start_time_mono", &self.start_time_mono)
+            .field("allow_attach_to_existing_attempt", &self.allow_attach_to_existing_attempt)
+            .field("signature", &self.signature.as_ref().map(hex::encode))
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum Initiator {
+    Automatic,
+    Manual,
+}
+
+impl From<Initiator> for ExtInitiator {
+    fn from(args_initiator: Initiator) -> Self {
+        match args_initiator {
+            Initiator::Manual => ExtInitiator::User,
+            Initiator::Automatic => ExtInitiator::Service,
+        }
+    }
+}
+
+impl From<ExtInitiator> for Initiator {
+    fn from(ext_initiator: ExtInitiator) -> Self {
+        match ext_initiator {
+            ExtInitiator::User => Initiator::Manual,
+            ExtInitiator::Service => Initiator::Automatic,
+        }
+    }
+}
+
+#[cfg(test)]
+pub struct ConfigBuilder<'a> {
+    update_url: &'a str,
+    should_write_recovery: bool,
+    allow_attach_to_existing_attempt: bool,
+}
+
+#[cfg(test)]
+impl<'a> ConfigBuilder<'a> {
+    pub fn new() -> Self {
+        Self {
+            update_url: "fuchsia-pkg://fuchsia.test/update",
+            allow_attach_to_existing_attempt: false,
+            should_write_recovery: true,
+        }
+    }
+    pub fn update_url(mut self, update_url: &'a str) -> Self {
+        self.update_url = update_url;
+        self
+    }
+    pub fn allow_attach_to_existing_attempt(
+        mut self,
+        allow_attach_to_existing_attempt: bool,
+    ) -> Self {
+        self.allow_attach_to_existing_attempt = allow_attach_to_existing_attempt;
+        self
+    }
+    pub fn should_write_recovery(mut self, should_write_recovery: bool) -> Self {
+        self.should_write_recovery = should_write_recovery;
+        self
+    }
+    pub fn build(self) -> Result<Config, anyhow::Error> {
+        Ok(Config::new(
+            self.update_url.parse()?,
+            Options {
+                allow_attach_to_existing_attempt: self.allow_attach_to_existing_attempt,
+                should_write_recovery: self.should_write_recovery,
+                initiator: ExtInitiator::User,
+            },
+            None,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_new() {
+        let options = Options {
+            initiator: ExtInitiator::User,
+            allow_attach_to_existing_attempt: true,
+            should_write_recovery: true,
+        };
+        let update_url = "fuchsia-pkg://fuchsia.test/foo".parse().unwrap();
+
+        let config = Config::new(update_url, options, Some(vec![1, 2, 3]));
+
+        assert_matches::assert_matches!(
+            config,
+            Config {
+                initiator: Initiator::Manual,
+                update_url: url,
+                should_write_recovery: true,
+                allow_attach_to_existing_attempt: true,
+                signature,
+                ..
+            } if url == "fuchsia-pkg://fuchsia.test/foo".parse().unwrap() && signature == Some(vec![1, 2, 3])
+        );
+    }
+}

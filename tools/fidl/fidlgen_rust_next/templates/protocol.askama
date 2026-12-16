@@ -1,0 +1,798 @@
+/// The type corresponding to the {{ non_canonical_name }} protocol.
+{{ self.doc_string(protocol.attributes) -}}
+#[derive(PartialEq,
+{% if self.emit_debug_impls() -%}
+    Debug,
+{%- endif %}
+)]
+pub struct {{ protocol_name }};
+
+{% if let Some(discoverable_name) = self.discoverable_name() %}
+    impl ::fidl_next::Discoverable for {{ protocol_name }} {
+        const PROTOCOL_NAME: &'static str = "{{ discoverable_name }}";
+    }
+{% endif %}
+
+{% if let Some(transport) = transport %}
+    #[cfg({{ transport.cfg }})]
+    impl ::fidl_next::HasTransport for {{ protocol_name }} {
+        type Transport = {{ transport.natural_ty }};
+    }
+{% endif %}
+
+pub mod {{ module_name }} {
+    pub mod prelude {
+        pub use crate::{
+            {{ protocol_name }},
+            {{ client_handler_name }},
+            {{ server_handler_name }},
+            {{ module_name }},
+        };
+        {% for ident in self.prelude_method_type_idents() %}
+            pub use {{ self.natural_id(ident) }};
+        {% endfor %}
+    }
+
+    {% for method in protocol.methods %}
+        {% let method_name = filters::escape_camel(method.name) %}
+        pub struct {{ method_name }};
+
+        impl ::fidl_next::Method for {{ method_name }} {
+            const ORDINAL: u64 = {{ method.ordinal }};
+            const FLEXIBILITY: ::fidl_next::protocol::Flexibility =
+                {% if method.is_strict %}
+                    ::fidl_next::protocol::Flexibility::Strict
+                {% else %}
+                    ::fidl_next::protocol::Flexibility::Flexible
+                {% endif %}
+            ;
+
+            type Protocol = crate::{{ protocol_name }};
+
+            {% if method.kind == ProtocolMethodKind::OneWay || method.kind == ProtocolMethodKind::TwoWay %}
+                {% if let Some(request) = method.maybe_request_payload %}
+                    type Request = {{ self.static_wire_type(request) }};
+                {% else %}
+                    type Request = ();
+                {% endif %}
+            {% else %}
+                type Request = ::fidl_next::util::Never;
+            {% endif %}
+
+            type Response =
+                {% match method.kind %}
+                    {% when ProtocolMethodKind::OneWay %}
+                        ::fidl_next::util::Never
+                    {% when ProtocolMethodKind::TwoWay %}
+                        {% if method.has_error %}
+                            {% if !method.is_strict %}
+                                ::fidl_next::WireFlexibleResult
+                            {% else %}
+                                ::fidl_next::WireResult
+                            {% endif %}
+                            <
+                                'static,
+                            {% if let Some(success) = method.maybe_response_success_type.as_ref() %}
+                                {{ self.static_wire_type(success) }},
+                            {% else %}
+                                (),
+                            {% endif %}
+                            {% if let Some(error) = method.maybe_response_err_type.as_ref() %}
+                                {{ self.static_wire_type(error) }},
+                            {% else %}
+                                (),
+                            {% endif %}
+                            >
+                        {% else if !method.is_strict %}
+                            ::fidl_next::WireFlexible<
+                                'static,
+                            {% if let Some(success) = method.maybe_response_success_type.as_ref() %}
+                                {{ self.static_wire_type(success) }}
+                            {% else %}
+                                ()
+                            {% endif %}
+                            >
+                        {% else %}
+                            {% if let Some(response) = method.maybe_response_payload.as_ref() %}
+                                {{ self.static_wire_type(response) }}
+                            {% else %}
+                                ()
+                            {% endif %}
+                        {% endif %}
+                    {% when ProtocolMethodKind::Event %}
+                        {% if let Some(response) = method.maybe_response_payload.as_ref() %}
+                            {{ self.static_wire_type(response) }}
+                        {% else %}
+                            ()
+                        {% endif %}
+                {% endmatch %}
+                ;
+        }
+
+        {% if matches!(method.kind, ProtocolMethodKind::TwoWay) %}
+            {% if !method.has_error %}
+                {% if let Some(response_struct) = self.get_response_struct(method) %}
+                    {% let member = &response_struct.members[0] %}
+
+                    impl<___R> ::fidl_next::Respond<___R> for {{ method_name }} {
+                        type Output =
+                            {% if !method.is_strict %}
+                                ::fidl_next::Flexible<{{ self.generic_id(response_struct.name) }}<___R>>
+                            {% else %}
+                                {{ self.generic_id(response_struct.name) }}<___R>
+                            {% endif %}
+                        ;
+
+                        fn respond(response: ___R) -> Self::Output {
+                            {% if !method.is_strict %}
+                                ::fidl_next::Flexible::Ok(
+                                    {{ self.generic_id(response_struct.name) }} {
+                                        {{ member.name|snake }}: response,
+                                    }
+                                )
+                            {% else %}
+                                {{ self.generic_id(response_struct.name) }} {
+                                    {{ member.name|snake }}: response,
+                                }
+                            {% endif %}
+                        }
+                    }
+                {% else %}
+                    impl<___R> ::fidl_next::Respond<___R> for {{ method_name }} {
+                        type Output = ___R;
+
+                        fn respond(response: ___R) -> Self::Output {
+                            response
+                        }
+                    }
+                {% endif %}
+            {% else %}
+                {% if let Some(response_struct) = self.get_response_success_struct(method) %}
+                    {% let member = &response_struct.members[0] %}
+
+                    impl<___R> ::fidl_next::Respond<___R> for {{ method_name }} {
+                        type Output =
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult
+                            {% else %}
+                                ::core::result::Result
+                            {% endif %}
+                            <
+                                {{ self.generic_id(response_struct.name) }}<___R>,
+                                ::fidl_next::util::EncodableNever<
+                                    {% if let Some(error) = method.maybe_response_err_type.as_ref() %}
+                                        {{ self.static_wire_type(error) }},
+                                    {% else %}
+                                        (),
+                                    {% endif %}
+                                >,
+                            >;
+
+                        fn respond(response: ___R) -> Self::Output {
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult::Ok
+                            {% else %}
+                                ::core::result::Result::Ok
+                            {% endif %}
+                            ({{ self.generic_id(response_struct.name) }} {
+                                {{ member.name|snake }}: response,
+                            })
+                        }
+                    }
+                {% else %}
+                    impl<___R> ::fidl_next::Respond<___R> for {{ method_name }} {
+                        type Output =
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult
+                            {% else %}
+                                ::core::result::Result
+                            {% endif %}
+                            <
+                                ___R,
+                                ::fidl_next::util::EncodableNever<
+                                    {% if let Some(error) = method.maybe_response_err_type.as_ref() %}
+                                        {{ self.static_wire_type(error) }},
+                                    {% else %}
+                                        (),
+                                    {% endif %}
+                                >,
+                            >;
+
+                        fn respond(response: ___R) -> Self::Output {
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult::Ok
+                            {% else %}
+                                ::core::result::Result::Ok
+                            {% endif %}
+                            (response)
+                        }
+                    }
+                {% endif %}
+
+                {% if let Some(response_struct) = self.get_response_error_struct(method) %}
+                    {% let member = &response_struct.members[0] %}
+
+                    impl<___R> ::fidl_next::RespondErr<___R> for {{ method_name }} {
+                        type Output =
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult
+                            {% else %}
+                                ::core::result::Result
+                            {% endif %}
+                            <
+                                ::fidl_next::util::EncodableNever<
+                                    {% if let Some(success) = method.maybe_response_success_type.as_ref() %}
+                                        {{ self.static_wire_type(success) }},
+                                    {% else %}
+                                        (),
+                                    {% endif %}
+                                >,
+                                {{ self.generic_id(response_struct.name) }}<___R>,
+                            >;
+
+                        fn respond_err(response: ___R) -> Self::Output {
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult::Err
+                            {% else %}
+                                ::core::result::Result::Err
+                            {% endif %}
+                            ({{ self.generic_id(response_struct.name) }} {
+                                {{ member.name|snake }}: response,
+                            })
+                        }
+                    }
+                {% else %}
+                    impl<___R> ::fidl_next::RespondErr<___R> for {{ method_name }} {
+                        type Output =
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult
+                            {% else %}
+                                ::core::result::Result
+                            {% endif %}
+                            <
+                                ::fidl_next::util::EncodableNever<
+                                    {% if let Some(success) = method.maybe_response_success_type.as_ref() %}
+                                        {{ self.static_wire_type(success) }},
+                                    {% else %}
+                                        (),
+                                    {% endif %}
+                                >,
+                                ___R,
+                            >;
+
+                        fn respond_err(response: ___R) -> Self::Output {
+                            {% if !method.is_strict %}
+                                ::fidl_next::FlexibleResult::Err
+                            {% else %}
+                                ::core::result::Result::Err
+                            {% endif %}
+                            (response)
+                        }
+                    }
+                {% endif %}
+            {% endif %}
+        {% endif %}
+    {% endfor %}
+
+    mod ___detail {
+        unsafe impl<___T> ::fidl_next::HasConnectionHandles<___T> for crate::{{ protocol_name }}
+        where
+            ___T: ::fidl_next::Transport,
+        {
+            type Client = {{ client_name }}<___T>;
+            type Server = {{ server_name }}<___T>;
+        }
+
+        /// The client for the `{{ non_canonical_name }}` protocol.
+        #[repr(transparent)]
+        pub struct {{ client_name }}<___T: ::fidl_next::Transport> {
+            #[allow(dead_code)]
+            client: ::fidl_next::protocol::Client<___T>,
+        }
+
+        impl<___T> {{ client_name }}<___T>
+        where
+            ___T: ::fidl_next::Transport,
+        {
+            {% for method in protocol.methods %}
+                {% let method_name = filters::escape_snake(method.name) %}
+                {% let method_type_name = filters::escape_camel(method.name) %}
+
+                {% match method.kind %}
+                    {% when ProtocolMethodKind::OneWay %}
+                        {% if let Some(args) = self.get_request_args_struct(method) %}
+                            {% let is_static = args.shape.is_static() %}
+
+                            {{ self.doc_string(method.attributes) -}}
+                            pub fn {{ method_name }}(
+                                &self,
+                                {% for member in args.members %}
+                                    {{ member.name|snake }}: impl ::fidl_next::Encode<
+                                        <___T as ::fidl_next::Transport>::SendBuffer,
+                                        Encoded = {{ self.static_wire_type(member.ty) }},
+                                    >,
+                                {% endfor %}
+                            ) -> ::fidl_next::SendFuture<'_, ___T>
+                            where
+                                <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::encoder::InternalHandleEncoder,
+                                {% if !is_static %}
+                                    <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::Encoder,
+                                {% endif %}
+                                {% if args.is_resource %}
+                                    <___T as ::fidl_next::Transport>::SendBuffer: {{ self.encode_trait_path() }},
+                                {% endif %}
+                            {
+                                self.{{ method_name }}_with({{ self.generic_id(&args.name) }} {
+                                    {% for member in args.members %}
+                                        {{ member.name|snake }},
+                                    {% endfor %}
+                                })
+                            }
+                        {% endif %}
+
+                        {{ self.doc_string(method.attributes) -}}
+                        {% if let Some(request) = method.maybe_request_payload %}
+                            pub fn {{ method_name }}_with<___R>(
+                                &self,
+                                request: ___R,
+                            ) -> ::fidl_next::SendFuture<'_, ___T>
+                            where
+                                ___R: ::fidl_next::Encode<
+                                    <___T as ::fidl_next::Transport>::SendBuffer,
+                                    Encoded = {{ self.static_wire_type(request) }},
+                                >,
+                            {
+                                ::fidl_next::SendFuture::from_untyped(
+                                    self.client.send_one_way(
+                                        {{ method.ordinal }},
+                                        <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                        request,
+                                    )
+                                )
+                            }
+                        {% else %}
+                            pub fn {{ method_name }}(
+                                &self,
+                            ) -> ::fidl_next::SendFuture<'_, ___T> {
+                                ::fidl_next::SendFuture::from_untyped(
+                                    self.client.send_one_way(
+                                        {{ method.ordinal }},
+                                        <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                        (),
+                                    )
+                                )
+                            }
+                        {% endif %}
+                    {% when ProtocolMethodKind::TwoWay %}
+                        {% if let Some(args) = self.get_request_args_struct(method) %}
+                            {% let is_static = args.shape.is_static() %}
+
+                            {{ self.doc_string(method.attributes) -}}
+                            pub fn {{ method_name }}(
+                                &self,
+                                {% for member in args.members %}
+                                    {{ member.name|snake }}: impl ::fidl_next::Encode<
+                                        <___T as ::fidl_next::Transport>::SendBuffer,
+                                        Encoded = {{ self.static_wire_type(member.ty) }},
+                                    >,
+                                {% endfor %}
+                            ) -> ::fidl_next::TwoWayFuture<'_, super::{{ method_type_name }}, ___T>
+                            where
+                                <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::encoder::InternalHandleEncoder,
+                                {% if !is_static %}
+                                    <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::Encoder,
+                                {% endif %}
+                                {% if args.is_resource %}
+                                    <___T as ::fidl_next::Transport>::SendBuffer: {{ self.encode_trait_path() }},
+                                {% endif %}
+                            {
+                                self.{{ method_name }}_with({{ self.generic_id(&args.name) }} {
+                                    {% for member in args.members %}
+                                        {{ member.name|snake }},
+                                    {% endfor %}
+                                })
+                            }
+                        {% endif %}
+
+                        {{ self.doc_string(method.attributes) -}}
+                        {% if let Some(request) = method.maybe_request_payload %}
+                            pub fn {{ method_name }}_with<___R>(
+                                &self,
+                                request: ___R,
+                            ) -> ::fidl_next::TwoWayFuture<'_, super::{{ method_type_name }}, ___T>
+                            where
+                                ___R: ::fidl_next::Encode<
+                                    <___T as ::fidl_next::Transport>::SendBuffer,
+                                    Encoded = {{ self.static_wire_type(request) }},
+                                >,
+                            {
+                                ::fidl_next::TwoWayFuture::from_untyped(
+                                    self.client.send_two_way(
+                                        {{ method.ordinal }},
+                                        <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                        request,
+                                    )
+                                )
+                            }
+                        {% else %}
+                            pub fn {{ method_name }}(
+                                &self,
+                            ) -> ::fidl_next::TwoWayFuture<'_, super::{{ method_type_name }}, ___T> {
+                                ::fidl_next::TwoWayFuture::from_untyped(
+                                    self.client.send_two_way(
+                                        {{ method.ordinal }},
+                                        <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                        (),
+                                    )
+                                )
+                            }
+                        {% endif %}
+                    {% when ProtocolMethodKind::Event %}
+                {% endmatch %}
+            {% endfor %}
+        }
+
+        /// The server for the `{{ non_canonical_name }}` protocol.
+        #[repr(transparent)]
+        pub struct {{ server_name }}<___T: ::fidl_next::Transport> {
+            server: ::fidl_next::protocol::Server<___T>,
+        }
+
+        impl<___T> {{ server_name }}<___T>
+        where
+            ___T: ::fidl_next::Transport,
+        {
+            {% for method in protocol.methods %}
+                {% let method_name = filters::escape_snake(method.name) %}
+                {% let method_type_name = filters::escape_camel(method.name) %}
+
+                {% if method.kind == ProtocolMethodKind::Event %}
+                    {% if let Some(args) = self.get_request_args_struct(method) %}
+                        {% let is_static = args.shape.is_static() %}
+
+                        {{ self.doc_string(method.attributes) -}}
+                        pub fn {{ method_name }}(
+                            &self,
+                            {% for member in args.members %}
+                                {{ member.name|snake }}: impl ::fidl_next::Encode<
+                                    <___T as ::fidl_next::Transport>::SendBuffer,
+                                    Encoded = {{ self.static_wire_type(member.ty) }},
+                                >,
+                            {% endfor %}
+                        ) -> ::fidl_next::SendFuture<'_, ___T>
+                        where
+                            <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::encoder::InternalHandleEncoder,
+                            {% if !is_static %}
+                                <___T as ::fidl_next::Transport>::SendBuffer: ::fidl_next::Encoder,
+                            {% endif %}
+                            {% if args.is_resource %}
+                                <___T as ::fidl_next::Transport>::SendBuffer: {{ self.encode_trait_path() }},
+                            {% endif %}
+                        {
+                            self.{{ method_name }}_with({{ self.generic_id(&args.name) }} {
+                                {% for member in args.members %}
+                                    {{ member.name|snake }},
+                                {% endfor %}
+                            })
+                        }
+                    {% endif %}
+
+                    {{ self.doc_string(method.attributes) -}}
+                    {% if method.maybe_response_payload.is_some() %}
+                        {% let method_type_name = filters::escape_camel(method.name) %}
+                        pub fn {{ method_name }}_with<___R>(
+                            &self,
+                            request: ___R,
+                        ) -> ::fidl_next::SendFuture<'_, ___T>
+                        where
+                            ___R: ::fidl_next::Encode<
+                                <___T as ::fidl_next::Transport>::SendBuffer,
+                                Encoded = <super::{{ method_type_name }} as ::fidl_next::Method>::Response,
+                            >,
+                        {
+                            ::fidl_next::SendFuture::from_untyped(
+                                self.server.send_event(
+                                    {{ method.ordinal }},
+                                    <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                    request,
+                                )
+                            )
+                        }
+                    {% else %}
+                        pub fn {{ method_name }}(
+                            &self,
+                        ) -> ::fidl_next::SendFuture<'_, ___T> {
+                            ::fidl_next::SendFuture::from_untyped(
+                                self.server.send_event(
+                                    {{ method.ordinal }},
+                                    <super::{{ method_type_name }} as ::fidl_next::Method>::FLEXIBILITY,
+                                    (),
+                                )
+                            )
+                        }
+                    {% endif %}
+                {% endif %}
+            {% endfor %}
+        }
+    }
+}
+
+/// A client handler for the {{ non_canonical_name }} protocol.
+///
+/// See [`{{ protocol_name }}`] for more details.
+pub trait {{ client_handler_name }}<
+    {% if let Some(transport) = transport %}
+        #[cfg({{ transport.cfg }})]
+        ___T: ::fidl_next::Transport = {{ transport.natural_ty }},
+        #[cfg(not({{ transport.cfg }}))]
+    {% endif %}
+    ___T: ::fidl_next::Transport,
+> {
+    {% for method in protocol.methods %}
+        {% if method.kind == ProtocolMethodKind::Event %}
+            {% let method_name = filters::escape_snake(method.name) %}
+            {% let method_type_name = filters::escape_camel(method.name) %}
+
+            {{ self.doc_string(method.attributes) -}}
+            fn {{ method_name }}(
+                &mut self,
+                {% if method.maybe_response_payload.is_some() %}
+                    event: ::fidl_next::Response<{{ module_name }}::{{ method_type_name }}, ___T>,
+                {% endif %}
+            ) -> impl ::core::future::Future<Output = ()> + ::core::marker::Send;
+        {% endif %}
+    {% endfor %}
+
+    {% if protocol.openness != ProtocolOpenness::Closed %}
+        fn on_unknown_interaction(
+            &mut self,
+            ordinal: u64,
+        ) -> impl ::core::future::Future<Output = ()> + ::core::marker::Send {
+            ::core::future::ready(())
+        }
+    {% endif %}
+}
+
+impl<___T> {{ client_handler_name }}<___T> for ::fidl_next::IgnoreEvents
+where
+    ___T: ::fidl_next::Transport,
+{
+    {% for method in protocol.methods %}
+        {% if method.kind == ProtocolMethodKind::Event %}
+            {% let method_name = filters::escape_snake(method.name) %}
+            {% let method_type_name = filters::escape_camel(method.name) %}
+
+            async fn {{ method_name }}(
+                &mut self,
+                {% if method.maybe_response_payload.is_some() %}
+                    _: ::fidl_next::Response<{{ module_name }}::{{ method_type_name }}, ___T>,
+                {% endif %}
+            ) {}
+        {% endif %}
+    {% endfor %}
+
+    {% if protocol.openness != ProtocolOpenness::Closed %}
+        async fn on_unknown_interaction(
+            &mut self,
+            _: u64,
+        ) {}
+    {% endif %}
+}
+
+impl<___H, ___T> ::fidl_next::DispatchClientMessage<___H, ___T> for {{ protocol_name }}
+where
+    ___H: {{ client_handler_name }}<___T> + ::core::marker::Send,
+    ___T: ::fidl_next::Transport,
+    {% for method in protocol.methods %}
+        {% if method.maybe_response_payload.is_some() %}
+            {% let method_type_name = filters::escape_camel(method.name) %}
+            <{{ module_name }}::{{ method_type_name }} as ::fidl_next::Method>::Response:
+                ::fidl_next::Decode<<___T as ::fidl_next::Transport>::RecvBuffer>,
+        {% endif %}
+    {% endfor %}
+{
+    async fn on_event(
+        handler: &mut ___H,
+        ordinal: u64,
+        flexibility: ::fidl_next::protocol::Flexibility,
+        buffer: ___T::RecvBuffer,
+    ) -> ::core::result::Result<(), ::fidl_next::ProtocolError<___T::Error>> {
+        match ordinal {
+            {% for method in protocol.methods %}
+                {% let method_name = filters::escape_snake(method.name) %}
+                {% if method.kind == ProtocolMethodKind::Event %}
+                    {{ method.ordinal }} => {
+                        {% if method.maybe_response_payload.is_some() %}
+                            match ::fidl_next::DecoderExt::decode(buffer) {
+                                Ok(decoded) => {
+                                    handler.{{ method_name }}(decoded).await;
+                                    Ok(())
+                                }
+                                Err(error) => Err(::fidl_next::ProtocolError::InvalidMessage {
+                                    ordinal: {{ method.ordinal }},
+                                    error,
+                                }),
+                            }
+                        {% else %}
+                            handler.{{ method_name}}().await;
+                            Ok(())
+                        {% endif %}
+                    }
+                {% endif %}
+            {% endfor %}
+            ordinal => {
+                {% if protocol.openness == ProtocolOpenness::Closed %}
+                    Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                {% else %}
+                    handler.on_unknown_interaction(ordinal).await;
+                    if ::core::matches!(flexibility, ::fidl_next::protocol::Flexibility::Strict) {
+                        Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                    } else {
+                        Ok(())
+                    }
+                {% endif %}
+            }
+        }
+    }
+}
+
+/// A server handler for the {{ non_canonical_name }} protocol.
+///
+/// See [`{{ protocol_name }}`] for more details.
+pub trait {{ server_handler_name }}<
+    {% if let Some(transport) = transport %}
+        #[cfg({{ transport.cfg }})]
+        ___T: ::fidl_next::Transport = {{ transport.natural_ty }},
+        #[cfg(not({{ transport.cfg }}))]
+    {% endif %}
+    ___T: ::fidl_next::Transport,
+> {
+    {% for method in protocol.methods %}
+        {% let method_name = filters::escape_snake(method.name) %}
+        {% let method_type_name = filters::escape_camel(method.name) %}
+
+        {% match method.kind %}
+            {% when ProtocolMethodKind::OneWay %}
+                {{ self.doc_string(method.attributes) -}}
+                fn {{ method_name }}(
+                    &mut self,
+                    {% if let Some(request) = method.maybe_request_payload %}
+                        request: ::fidl_next::Request<{{ module_name }}::{{ method_type_name }}, ___T>,
+                    {% endif %}
+                ) -> impl ::core::future::Future<Output = ()> + ::core::marker::Send;
+            {% when ProtocolMethodKind::TwoWay %}
+                {{ self.doc_string(method.attributes) -}}
+                fn {{ method_name }}(
+                    &mut self,
+                    {% if let Some(request) = method.maybe_request_payload %}
+                        request: ::fidl_next::Request<{{ module_name }}::{{ method_type_name }}, ___T>,
+                    {% endif %}
+                    responder: ::fidl_next::Responder<{{ module_name }}::{{ method_type_name }}, ___T>,
+                ) -> impl ::core::future::Future<Output = ()> + ::core::marker::Send;
+            {% when ProtocolMethodKind::Event %}
+        {% endmatch %}
+    {% endfor %}
+
+    {% if protocol.openness != ProtocolOpenness::Closed %}
+        fn on_unknown_interaction(
+            &mut self,
+            ordinal: u64,
+        ) -> impl ::core::future::Future<Output = ()> + ::core::marker::Send {
+            ::core::future::ready(())
+        }
+    {% endif %}
+}
+
+impl<___H, ___T> ::fidl_next::DispatchServerMessage<___H, ___T> for {{ protocol_name }}
+where
+    ___H: {{ server_handler_name }}<___T> + ::core::marker::Send,
+    ___T: ::fidl_next::Transport,
+    {% for method in protocol.methods %}
+        {% if method.maybe_request_payload.is_some() %}
+            {% let method_type_name = filters::escape_camel(method.name) %}
+            <{{ module_name }}::{{ method_type_name }} as ::fidl_next::Method>::Request:
+                ::fidl_next::Decode<<___T as ::fidl_next::Transport>::RecvBuffer>,
+        {% endif %}
+    {% endfor %}
+{
+    async fn on_one_way(
+        handler: &mut ___H,
+        ordinal: u64,
+        flexibility: ::fidl_next::protocol::Flexibility,
+        buffer: ___T::RecvBuffer,
+    ) -> ::core::result::Result<(), ::fidl_next::ProtocolError<<___T as ::fidl_next::Transport>::Error>> {
+        match ordinal {
+            {% for method in protocol.methods %}
+                {% let method_name = filters::escape_snake(method.name) %}
+                {% if method.kind == ProtocolMethodKind::OneWay %}
+                    {{ method.ordinal }} => {
+                        {% if let Some(request) = method.maybe_request_payload %}
+                            match ::fidl_next::DecoderExt::decode(buffer) {
+                                Ok(decoded) => {
+                                    handler.{{ method_name }}(decoded).await;
+                                    Ok(())
+                                }
+                                Err(error) => Err(::fidl_next::ProtocolError::InvalidMessage {
+                                    ordinal: {{ method.ordinal }},
+                                    error,
+                                }),
+                            }
+                        {% else %}
+                            handler.{{ method_name}}().await;
+                            Ok(())
+                        {% endif %}
+                    }
+                {% endif %}
+            {% endfor %}
+            ordinal => {
+                {% if protocol.openness == ProtocolOpenness::Closed %}
+                    Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                {% else %}
+                    handler.on_unknown_interaction(ordinal).await;
+                    if ::core::matches!(flexibility, ::fidl_next::protocol::Flexibility::Strict) {
+                        Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                    } else {
+                        Ok(())
+                    }
+                {% endif %}
+            }
+        }
+    }
+
+    async fn on_two_way(
+        handler: &mut ___H,
+        ordinal: u64,
+        flexibility: ::fidl_next::protocol::Flexibility,
+        buffer: ___T::RecvBuffer,
+        responder: ::fidl_next::protocol::Responder<___T>,
+    ) -> ::core::result::Result<(), ::fidl_next::ProtocolError<<___T as ::fidl_next::Transport>::Error>> {
+        match ordinal {
+            {% for method in protocol.methods %}
+                {% let method_name = filters::escape_snake(method.name) %}
+                {% if method.kind == ProtocolMethodKind::TwoWay %}
+                    {{ method.ordinal }} => {
+                        let responder = ::fidl_next::Responder::from_untyped(responder);
+                        {% if let Some(request) = method.maybe_request_payload %}
+                            match ::fidl_next::DecoderExt::decode(buffer) {
+                                Ok(decoded) => {
+                                    handler.{{ method_name }}(decoded, responder).await;
+                                    Ok(())
+                                }
+                                Err(error) => Err(::fidl_next::ProtocolError::InvalidMessage {
+                                    ordinal: {{ method.ordinal }},
+                                    error,
+                                }),
+                            }
+                        {% else %}
+                            handler.{{ method_name}}(responder).await;
+                            Ok(())
+                        {% endif %}
+                    }
+                {% endif %}
+            {% endfor %}
+            ordinal => {
+                {% match protocol.openness %}
+                    {% when ProtocolOpenness::Closed %}
+                        Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                    {% when ProtocolOpenness::Ajar %}
+                        handler.on_unknown_interaction(ordinal).await;
+                        Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                    {% when ProtocolOpenness::Open %}
+                        handler.on_unknown_interaction(ordinal).await;
+                        if ::core::matches!(flexibility, ::fidl_next::protocol::Flexibility::Strict) {
+                            Err(::fidl_next::ProtocolError::UnknownOrdinal(ordinal))
+                        } else {
+                            responder.respond(
+                                ordinal,
+                                flexibility,
+                                ::fidl_next::Flexible::<()>::FrameworkErr(::fidl_next::FrameworkError::UnknownMethod),
+                            )
+                            .expect("encoding a framework error should never fail")
+                            .await?;
+                            Ok(())
+                        }
+                {% endmatch %}
+            }
+        }
+    }
+}
