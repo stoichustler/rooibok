@@ -1,0 +1,16 @@
+FIRMWARE_VER: 1.0.0
+MACHINE_MODEL: RK3588
+MACHINE_ID: 007
+MANUFACTURER: RK3588
+MAGIC: 0x5041524B
+ATAG: 0x00200800
+MACHINE: 3588
+CHECK_MASK: 0x80
+PWR_HLD: 0,0,A,0,1
+TYPE: GPT
+# Momentum RK3588 GPT. Units are 512-byte sectors.
+# SPL loads FIT from uboot at LBA 0x4000. idbloader is raw at 0x40.
+# kernel 128 MiB: bootdata-combo-rkv8-kedge2.bin.
+# clout-* 64 MiB: aibox FIT (kernel ~37 MiB + ramdisk ~4 MiB + DTB).
+# [20261215] lk-sos / clout-sos / lk-aibox / clout-aibox. ramdisk slot dropped.
+CMDLINE: mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),0x00002000@0x00006000(misc),0x00040000@0x00008000(kernel),0x00002000@0x00048000(lk-sos),0x00020000@0x0004a000(clout-sos),0x00002000@0x0006a000(lk-aibox),0x00020000@0x0006c000(clout-aibox),-@0x0008c000(fvm:grow)

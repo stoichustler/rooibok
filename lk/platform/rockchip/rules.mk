@@ -12,7 +12,7 @@ MEMSIZE ?= 0x40000000
 KERNEL_LOAD_OFFSET ?= 0x00a00000
 
 RK_SOC ?= rk356x
-RK_BOARD_DTS ?= $(LOCAL_DIR)/../../../vendor/rkdev/dts/rk356x/rk3566-zero3w.dts
+RK_BOARD_DTS ?= $(LOCAL_DIR)/../../boards/zero3w/rk3566-zero3w.dts
 
 ifeq ($(RK_SOC),rk3588)
 GLOBAL_DEFINES += RK_SOC_RK3588=1
@@ -25,10 +25,11 @@ GLOBAL_DEFINES += RK_BOARD_KEDGE2=1
 endif
 
 RK_DTB := $(call TOBUILDDIR,$(LOCAL_DIR)/rk.dtb)
+RK_GEN_DTB := $(LOCAL_DIR)/../../boards/gen_dtb.sh
 
 $(RK_DTB): $(RK_BOARD_DTS)
 	@$(MKDIR)
-	$(NOECHO)dtc -q -I dts -O dtb -o $@ $<
+	$(NOECHO)$(RK_GEN_DTB) $< $@
 
 MODULE_SRCDEPS += $(RK_DTB)
 MODULE_COMPILEFLAGS += -DRK_DTB_BIN=\"$(RK_DTB)\"

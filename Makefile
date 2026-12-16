@@ -1,11 +1,13 @@
-# Rooibok OS build. LK (bootloader) is wired later.
+# Rooibok OS + LK (bootloader).
 #
 #   export ROOIBOK_SDK=/path/to/rooibok-sdk
 #   make BOARD=qemu
 #   make qemu              # build the product and boot it in QEMU
-#   make BOARD=kedge2
-#   make BOARD=zero3w
+#   make lk BOARD=qemu     # TFA BL31 + Trusty + lkboot FIT
+#   make lk BOARD=kedge2
+#   make lk BOARD=zero3w
 #
+# Board knobs live in make/<board>.mk. Adding a board is a new file there.
 # Does not put SDK files or symlinks in the source tree. GN sees
 # $ROOIBOK_SDK via a generated view under out/<board>/srcroot/.
 
@@ -13,6 +15,8 @@ ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BOARD ?= qemu
 PRODUCT ?= rooibok
 JOBS ?= $(shell nproc 2>/dev/null || echo 8)
+BOARDS := $(sort $(basename $(notdir $(wildcard $(ROOT)/make/*.mk))))
+BOARD_MK := $(ROOT)/make/$(BOARD).mk
 
 ifeq ($(origin ROOIBOK_SDK),undefined)
   ifneq ($(wildcard $(ROOT)/../rooibok-sdk/prebuilt/third_party/gn),)
@@ -24,9 +28,17 @@ ifeq ($(ROOIBOK_SDK),)
   $(error set ROOIBOK_SDK to the SDK tree (prebuilt/ + third_party/))
 endif
 
-ifeq ($(filter $(BOARD),qemu kedge2 zero3w),)
-  $(error BOARD must be qemu, kedge2, or zero3w (got '$(BOARD)'))
+ifeq ($(wildcard $(BOARD_MK)),)
+  $(error unknown BOARD '$(BOARD)'; add make/$(BOARD).mk (have: $(BOARDS)))
 endif
+include $(BOARD_MK)
+
+BOARD_IS_EMU ?= 0
+LK_FLASH ?= 0
+QEMU_RUN ?= 0
+LK_BL31 ?= elf
+TFA_FLAGS ?=
+LK_TEE_PROJECT ?=
 
 # Fuchsia GN host tag is linux-x64; this SDK uses linux-amd64.
 HOST_TAG_SDK := linux-amd64
@@ -48,28 +60,37 @@ CLANG_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/clang/$(HOST_TAG_SDK)/bin
 PY_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/bin
 RUST_HOST := $(ROOIBOK_SDK)/prebuilt/third_party/rust/host/$(HOST_TAG_SDK)
 
-ifeq ($(BOARD),qemu)
-  BOARD_GNI := //boards/rooibok-qemu-arm64.gni
-else
-  BOARD_GNI := //boards/arm64.gni
-endif
 PRODUCT_GNI := //products/$(PRODUCT).gni
 
 QEMU_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/qemu/$(HOST_TAG_SDK)/bin/qemu-system-aarch64
 SYSTEM_A := $(OUT)/obj/build/images/fuchsia/product_bundle/system_a
-QEMU_KERNEL := $(SYSTEM_A)/linux-arm64-boot-shim.bin
+BOOT_SHIM := $(SYSTEM_A)/linux-arm64-boot-shim.bin
 FUCHSIA_ZBI := $(SYSTEM_A)/fuchsia.zbi
 FXFS_BLK := $(SYSTEM_A)/fxfs.blk
+ITS_SRC := $(ROOT)/build/rooibok/rooibok.its
+ROOIBOK_IMG := $(OUT)/rooibok.img
 
-.PHONY: all gen ninja qemu clean help
-all: ninja
+LK_DIR := $(ROOT)/lk
+LK_OUT := $(OUT)/lk
+LK_GCC := $(ROOIBOK_SDK)/prebuilt/third_party/gcc/$(HOST_TAG_SDK)/bin/aarch64-elf-
+LK_BIN := $(LK_OUT)/lk.bin
+LK_IMG := $(LK_OUT)/lk.img
+TFA_BUILD := $(LK_OUT)/tfa/$(TFA_PLAT)/release
+
+.PHONY: all gen ninja img lk flash qemu clean help
+all: img
 
 help:
-	@echo "make BOARD=qemu|kedge2|zero3w [PRODUCT=rooibok] [JOBS=N]"
-	@echo "make qemu   # boot the assembled product in QEMU (BOARD=qemu)"
+	@echo "make BOARD=<board> [PRODUCT=rooibok] [JOBS=N]"
+	@echo "  boards: $(BOARDS)"
+	@echo "make img    # pack boot-shim + fuchsia.zbi into out/$(BOARD)/rooibok.img"
+	@echo "make lk     # TFA + LK bootloader FIT into out/$(BOARD)/lk/lk.img"
+	@echo "make flash  # rkdeveloptool: SPL + lk.img (+ kernel if built)"
+	@echo "make qemu   # boot the assembled product in QEMU"
 	@echo "  RUST_INCREMENTAL=1  # rustc incremental cache under out/<board>/"
 	@echo "  ROOIBOK_SDK=$(ROOIBOK_SDK)"
 	@echo "  out: $(OUT)"
+	@echo "  board: $(BOARD_MK)"
 
 gen: $(NINJA)
 
@@ -83,7 +104,7 @@ $(NINJA): $(ARGS_GN) $(OUT)/.srcroot.stamp $(OUT)/.prebuilt.stamp $(OUT)/.third_
 	  echo >> "$(OUT)/build.ninja.d"; \
 	fi
 
-$(ARGS_GN): Makefile | $(OUT)
+$(ARGS_GN): Makefile $(BOARD_MK) | $(OUT)
 	@tmp=$@.tmp; \
 	{ printf '%s\n' \
 	    'import("$(PRODUCT_GNI)")' \
@@ -98,7 +119,7 @@ $(ARGS_GN): Makefile | $(OUT)
 	    'debuginfo = "backtrace"' \
 	    'rust_parallel_frontend_threads = 8' \
 	    $(if $(RUST_INCREMENTAL),'rust_incremental = "$(RUST_INCREMENTAL)"',); \
-	  $(if $(filter qemu,$(BOARD)),, \
+	  $(if $(filter 1,$(BOARD_IS_EMU)),, \
 	    printf '%s\n' \
 	      'board_name = "$(BOARD)"' \
 	      'board_is_emu = false' \
@@ -268,19 +289,82 @@ $(OUT)/.third_party.stamp: $(OUT)/.srcroot.stamp
 	done
 	@touch $@
 
+# LK bootloader: lkboot as BL33, plus TFA BL31 (and Trusty BL32 on qemu).
+# Objects stay under out/<board>/lk/build-<project>/; installed names match
+# lk/its/*.its. Rockchip SPL wants the packed FIT (lk.img), not raw lk.bin.
+lk:
+	@mkdir -p "$(LK_OUT)"
+	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
+	  PROJECT=$(LK_PROJECT) \
+	  BUILDROOT="$(LK_OUT)" \
+	  TOOLCHAIN_PREFIX="$(LK_GCC)"
+	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.bin" "$(LK_BIN)"
+	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.elf" "$(LK_OUT)/lk.elf"
+ifneq ($(LK_TEE_PROJECT),)
+	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
+	  PROJECT=$(LK_TEE_PROJECT) \
+	  BUILDROOT="$(LK_OUT)" \
+	  TOOLCHAIN_PREFIX="$(LK_GCC)"
+	@cp -f "$(LK_OUT)/build-$(LK_TEE_PROJECT)/lk.bin" "$(LK_OUT)/lk-tee.bin"
+endif
+	@$(MAKE) -C "$(LK_DIR)/tfa" -j$(JOBS) \
+	  PLAT=$(TFA_PLAT) \
+	  CROSS_COMPILE="$(LK_GCC)" \
+	  BUILD_BASE="$(LK_OUT)/tfa" \
+	  ENABLE_LTO=0 $(TFA_FLAGS) \
+	  bl31
+ifeq ($(LK_BL31),bin)
+	@cp -f "$(TFA_BUILD)/bl31.bin" "$(LK_OUT)/bl31.bin"
+	@sed \
+	  -e 's|/incbin/("[^"]*bl31.bin")|/incbin/("bl31.bin")|' \
+	  -e 's|/incbin/("[^"]*lk-tee.bin")|/incbin/("lk-tee.bin")|' \
+	  -e 's|/incbin/("[^"]*lk.bin")|/incbin/("lk.bin")|' \
+	  "$(LK_ITS)" > "$(LK_OUT)/lk.its"
+else
+	@test -f "$(LK_OUT)/build-$(LK_PROJECT)/platform/rockchip/rk.dtb" || { \
+	  echo "missing rk.dtb (board DTS not found while building $(LK_PROJECT))"; exit 1; }
+	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/platform/rockchip/rk.dtb" "$(LK_OUT)/rk.dtb"
+	@test -f "$(TFA_BUILD)/bl31/bl31.elf" || { echo "missing $(TFA_BUILD)/bl31/bl31.elf"; exit 1; }
+	@"$(LK_DIR)/scripts/split-bl31.sh" \
+	  "$(TFA_BUILD)/bl31/bl31.elf" "$(LK_OUT)" "$(LK_ITS)" "$(LK_OUT)/lk.its"
+endif
+	@command -v mkimage >/dev/null || { echo "mkimage not found. Install: apt install u-boot-tools"; exit 1; }
+	@command -v dtc >/dev/null || { echo "dtc not found. Install: apt install device-tree-compiler"; exit 1; }
+	@mkimage -f "$(LK_OUT)/lk.its" "$(LK_IMG)"
+
+# Maskrom/Loader: GPT + SPL from lk/boards/<board>/, lk.img to uboot LBA 0x4000.
+flash: lk
+	@test "$(LK_FLASH)" = 1 || { echo "BOARD=$(BOARD) has no flash path"; exit 1; }
+	@BOARD=$(BOARD) OUTDIR="$(LK_OUT)" KERNEL="$(BOOT_SHIM)" \
+	  "$(LK_DIR)/boards/flash.sh"
+
+# FIT of boot-shim + fuchsia.zbi. mkimage -E keeps payloads outside the FDT
+# (the ZBI is tens of MiB). /incbin/ is resolved relative to the ITS, so the
+# generated ITS sits next to the product files. Load addrs follow lkboot.
+img: ninja
+	@test -f "$(BOOT_SHIM)" || { echo "missing $(BOOT_SHIM); run make BOARD=$(BOARD)"; exit 1; }
+	@test -f "$(FUCHSIA_ZBI)" || { echo "missing $(FUCHSIA_ZBI); run make BOARD=$(BOARD)"; exit 1; }
+	@command -v mkimage >/dev/null || { echo "mkimage not found. Install: apt install u-boot-tools"; exit 1; }
+	@command -v dtc >/dev/null || { echo "dtc not found. Install: apt install device-tree-compiler"; exit 1; }
+	@sed -e 's/load = <0x04000000>;/load = <$(FIT_KERNEL_LOAD)>;/' \
+	     -e 's/entry = <0x04000000>;/entry = <$(FIT_KERNEL_LOAD)>;/' \
+	     -e 's/load = <0x0a200000>;/load = <$(FIT_RAMDISK_LOAD)>;/' \
+	     "$(ITS_SRC)" > "$(SYSTEM_A)/rooibok.its"
+	@mkimage -E -f "$(SYSTEM_A)/rooibok.its" "$(ROOIBOK_IMG)"
+
 # Boot the assembled product: Linux arm64 boot shim as -kernel, fuchsia.zbi as
 # -initrd, and fxfs.blk as virtio-blk. snapshot=on keeps the built disk clean.
 qemu: ninja
-	@test "$(BOARD)" = qemu || { echo "make qemu requires BOARD=qemu"; exit 1; }
+	@test "$(QEMU_RUN)" = 1 || { echo "BOARD=$(BOARD) has no qemu run path"; exit 1; }
 	@test -x "$(QEMU_BIN)" || { echo "missing $(QEMU_BIN)"; exit 1; }
-	@test -f "$(QEMU_KERNEL)" || { echo "missing $(QEMU_KERNEL); run make BOARD=qemu"; exit 1; }
-	@test -f "$(FUCHSIA_ZBI)" || { echo "missing $(FUCHSIA_ZBI); run make BOARD=qemu"; exit 1; }
-	@test -f "$(FXFS_BLK)" || { echo "missing $(FXFS_BLK); run make BOARD=qemu"; exit 1; }
+	@test -f "$(BOOT_SHIM)" || { echo "missing $(BOOT_SHIM); run make BOARD=$(BOARD)"; exit 1; }
+	@test -f "$(FUCHSIA_ZBI)" || { echo "missing $(FUCHSIA_ZBI); run make BOARD=$(BOARD)"; exit 1; }
+	@test -f "$(FXFS_BLK)" || { echo "missing $(FXFS_BLK); run make BOARD=$(BOARD)"; exit 1; }
 	@$(QEMU_BIN) \
-	  -machine virt-9.2,highmem-ecam=off,gic-version=3,virtualization=true \
-	  -cpu max \
-	  -m 4096 \
-	  -smp 4 \
+	  -machine "$(QEMU_MACHINE)" \
+	  -cpu "$(QEMU_CPU)" \
+	  -m "$(QEMU_MEM)" \
+	  -smp "$(QEMU_SMP)" \
 	  -nographic \
 	  -vga none \
 	  -netdev user,id=net0 \
@@ -290,7 +374,7 @@ qemu: ninja
 	  -drive id=maindisk,file="$(FXFS_BLK)",format=raw,if=none,cache=unsafe,aio=threads,snapshot=on \
 	  -device virtio-blk-pci,drive=maindisk,iothread=iothread-maindisk \
 	  -no-reboot \
-	  -kernel "$(QEMU_KERNEL)" \
+	  -kernel "$(BOOT_SHIM)" \
 	  -initrd "$(FUCHSIA_ZBI)"
 
 clean:

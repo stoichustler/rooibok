@@ -1,0 +1,37 @@
+/dts-v1/;
+
+/ {
+	description = "Rooibok linux-arm64-boot-shim + fuchsia.zbi";
+	#address-cells = <1>;
+
+	images {
+		kernel {
+			description = "linux-arm64-boot-shim";
+			data = /incbin/("linux-arm64-boot-shim.bin");
+			type = "kernel";
+			os = "linux";
+			arch = "arm64";
+			compression = "none";
+			load = <0x04000000>;
+			entry = <0x04000000>;
+		};
+		ramdisk {
+			description = "fuchsia.zbi";
+			data = /incbin/("fuchsia.zbi");
+			type = "ramdisk";
+			os = "linux";
+			arch = "arm64";
+			compression = "none";
+			load = <0x0a200000>;
+		};
+	};
+
+	configurations {
+		default = "conf";
+		conf {
+			description = "rooibok";
+			kernel = "kernel";
+			ramdisk = "ramdisk";
+		};
+	};
+};

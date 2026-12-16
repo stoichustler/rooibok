@@ -1,0 +1,13 @@
+# BOARD=zero3w — Radxa ZERO 3W (RK3566).
+
+BOARD_GNI := //boards/arm64.gni
+BOARD_IS_EMU := 0
+
+FIT_KERNEL_LOAD := 0x04000000
+FIT_RAMDISK_LOAD := 0x0a200000
+
+LK_PROJECT := rk3566-lkboot
+TFA_PLAT := rk3568
+LK_ITS := $(ROOT)/lk/its/rk3566.its
+LK_BL31 := elf
+LK_FLASH := 1

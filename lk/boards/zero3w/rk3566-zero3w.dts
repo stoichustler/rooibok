@@ -1,0 +1,149 @@
+/dts-v1/;
+
+/*
+ * LK board DTS for Radxa ZERO 3W (RK3566).
+ * UART / GIC / eMMC / CPUs / timer from u-boot-zero3w:
+ *   arch/arm/dts/rk3566-radxa-zero3.dts, rk3568.dtsi, rk3568-u-boot.dtsi
+ * Only nodes LK needs (no pinctrl/PMIC).
+ */
+
+/ {
+	model = "Radxa ZERO 3W";
+	compatible = "radxa,zero3", "rockchip,rk3566";
+	#address-cells = <2>;
+	#size-cells = <2>;
+	interrupt-parent = <&gic>;
+
+	aliases {
+		serial2 = &uart2;
+		uart0 = &uart2;
+		mmc0 = &sdhci;
+	};
+
+	chosen {
+		stdout-path = "serial2:1500000n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x0 0x1 0x0>;
+	};
+
+	/* [20261214] Same 1GiB split as kedge2: HEE + aibox-reserved. */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		hee-region@200000 {
+			no-map;
+			reg = <0x0 0x00200000 0x0 0x3fe00000>;
+			offset = <0x10000>;
+		};
+
+		mblock-3-vmlog_sink_sos@1e000000 {
+			compatible = "grt,vmlog-sink-sos";
+			no-map;
+			reg = <0x0 0x1e000000 0x0 0x00100000>;
+		};
+
+		mblock-4-vmlog_sink_aibox@1e100000 {
+			compatible = "grt,vmlog-sink-aibox";
+			no-map;
+			reg = <0x0 0x1e100000 0x0 0x00100000>;
+		};
+
+		mblock-1-rproc_reserved@1e200000 {
+			compatible = "grt,rproc_reserved";
+			no-map;
+			reg = <0x0 0x1e200000 0x0 0x00e00000>;
+		};
+
+		mblock-2-rproc_reserved_aibox@1f000000 {
+			compatible = "grt,rproc_reserved";
+			no-map;
+			reg = <0x0 0x1f000000 0x0 0x01000000>;
+		};
+
+		sos-reserved@10000000 {
+			compatible = "grt,sos-reserved";
+			no-map;
+			reg = <0x0 0x10000000 0x0 0x0e000000>;
+		};
+
+		aibox-reserved@20000000 {
+			compatible = "grt,aibox-reserved";
+			no-map;
+			reg = <0x0 0x20000000 0x0 0x20000000>;
+		};
+	};
+
+	cpus {
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a55";
+			reg = <0x0 0x0>;
+			enable-method = "psci";
+		};
+		cpu@100 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a55";
+			reg = <0x0 0x100>;
+			enable-method = "psci";
+		};
+		cpu@200 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a55";
+			reg = <0x0 0x200>;
+			enable-method = "psci";
+		};
+		cpu@300 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a55";
+			reg = <0x0 0x300>;
+			enable-method = "psci";
+		};
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupts = <1 13 0xf08>, <1 14 0xf08>, <1 11 0xf08>, <1 10 0xf08>;
+	};
+
+	gic: interrupt-controller@fd400000 {
+		compatible = "arm,gic-v3";
+		#interrupt-cells = <3>;
+		interrupt-controller;
+		reg = <0x0 0xfd400000 0x0 0x10000>,
+		      <0x0 0xfd460000 0x0 0xc0000>;
+	};
+
+	uart2: serial@fe660000 {
+		compatible = "rockchip,rk3568-uart", "snps,dw-apb-uart";
+		reg = <0x0 0xfe660000 0x0 0x100>;
+		interrupts = <0 118 4>;
+		reg-shift = <2>;
+		reg-io-width = <4>;
+		clock-frequency = <24000000>;
+		workmode = <0>;
+		uart_log = <1>;
+		status = "okay";
+	};
+
+	sdhci: sdhci@fe310000 {
+		compatible = "rockchip,dwcmshc-sdhci", "snps,dwcmshc-sdhci";
+		reg = <0x0 0xfe310000 0x0 0x10000>;
+		interrupts = <0 19 4>;
+		bus-width = <8>;
+		non-removable;
+		status = "okay";
+	};
+};

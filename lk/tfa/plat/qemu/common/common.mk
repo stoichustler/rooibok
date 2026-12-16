@@ -139,8 +139,9 @@ ENABLE_FEAT_S1POE	:=	2
 # 9.3
 ENABLE_FEAT_GCS		:=	2
 
-ENABLE_SVE_FOR_NS	:=	2
-ENABLE_SME_FOR_NS	:=	2
+# SPD=trusty sets CTX_INCLUDE_FPREGS=1; constraints.mk forbids that
+# combination with ENABLE_SME_FOR_NS, and forces ENABLE_SVE_FOR_NS=0
+# unless CTX_INCLUDE_SVE_REGS is also set. Do not enable SME/SVE here.
 
 ifeq (${ENABLE_RMM},1)
 BL31_SOURCES			+= plat/qemu/common/qemu_plat_attest_token.c \

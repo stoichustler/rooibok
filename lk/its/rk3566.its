@@ -7,7 +7,7 @@
 	images {
 		atf-1 {
 			description = "ARM Trusted Firmware";
-			data = /incbin/("../../out/rk3566/lk/atf-1.bin");
+			data = /incbin/("../../out/zero3w/lk/atf-1.bin");
 			type = "firmware";
 			os = "arm-trusted-firmware";
 			arch = "arm64";
@@ -17,7 +17,7 @@
 		};
 		atf-2 {
 			description = "ARM Trusted Firmware";
-			data = /incbin/("../../out/rk3566/lk/atf-2.bin");
+			data = /incbin/("../../out/zero3w/lk/atf-2.bin");
 			type = "firmware";
 			os = "arm-trusted-firmware";
 			arch = "arm64";
@@ -26,7 +26,7 @@
 		};
 		atf-3 {
 			description = "ARM Trusted Firmware";
-			data = /incbin/("../../out/rk3566/lk/atf-3.bin");
+			data = /incbin/("../../out/zero3w/lk/atf-3.bin");
 			type = "firmware";
 			os = "arm-trusted-firmware";
 			arch = "arm64";
@@ -35,7 +35,7 @@
 		};
 		uboot {
 			description = "LK BL33";
-			data = /incbin/("../../out/rk3566/lk/lk.bin");
+			data = /incbin/("../../out/zero3w/lk/lk.bin");
 			type = "firmware";
 			os = "U-Boot";
 			arch = "arm64";
@@ -45,7 +45,7 @@
 		};
 		fdt {
 			description = "rk3566-zero3w";
-			data = /incbin/("../../out/rk3566/lk/rk.dtb");
+			data = /incbin/("../../out/zero3w/lk/rk.dtb");
 			type = "flat_dt";
 			arch = "arm64";
 			compression = "none";
