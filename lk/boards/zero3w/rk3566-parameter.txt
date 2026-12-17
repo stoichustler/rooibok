@@ -10,6 +10,6 @@ PWR_HLD: 0,0,A,0,1
 TYPE: GPT
 # Momentum RK3566 GPT (Radxa ZERO 3W). Units are 512-byte sectors.
 # SPL loads FIT from uboot at LBA 0x4000. idbloader is raw at 0x40.
-# kernel 128 MiB: bootdata-combo-rkv8-zero3w.bin.
-# [20261215] Same SOS/aibox slots as rk3588.
-CMDLINE: mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),0x00002000@0x00006000(misc),0x00040000@0x00008000(kernel),0x00002000@0x00048000(lk-sos),0x00020000@0x0004a000(clout-sos),0x00002000@0x0006a000(lk-aibox),0x00020000@0x0006c000(clout-aibox),-@0x0008c000(fvm:grow)
+# rooibok 128 MiB: host FIT (boot-shim + fuchsia.zbi).
+# Same UOS/AIBox slots as rk3588.
+CMDLINE: mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),0x00002000@0x00006000(misc),0x00040000@0x00008000(rooibok),0x00002000@0x00048000(lk-uos),0x00020000@0x0004a000(rooibok-uos),0x00002000@0x0006a000(lk-aibox),0x00020000@0x0006c000(rooibok-aibox),-@0x0008c000(fvm:grow)

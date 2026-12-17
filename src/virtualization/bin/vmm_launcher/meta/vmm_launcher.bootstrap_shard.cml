@@ -1,0 +1,51 @@
+// Copyright 2026 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    children: [
+        {
+            name: "vmm_launcher",
+            url: "fuchsia-boot:///vmm_launcher#meta/vmm_launcher.cm",
+            startup: "eager",
+        },
+    ],
+    offer: [
+        {
+            protocol: [
+                "fuchsia.kernel.HypervisorResource",
+                "fuchsia.kernel.VmexResource",
+            ],
+            from: "parent",
+            to: "#vmm_launcher",
+        },
+        {
+            protocol: [ "fuchsia.scheduler.RoleManager" ],
+            from: "#role_manager",
+            to: "#vmm_launcher",
+        },
+        {
+            protocol: [ "fuchsia.sysinfo.SysInfo" ],
+            from: "#sysinfo",
+            to: "#vmm_launcher",
+        },
+        {
+            protocol: [
+                "fuchsia.sysmem.Allocator",
+                "fuchsia.sysmem2.Allocator",
+            ],
+            from: "#sysmem",
+            to: "#vmm_launcher",
+        },
+        {
+            dictionary: "diagnostics",
+            from: "self",
+            to: "#vmm_launcher",
+        },
+    ],
+    expose: [
+        {
+            protocol: [ "fuchsia.virtualization.GuestLifecycle" ],
+            from: "#vmm_launcher",
+        },
+    ],
+}

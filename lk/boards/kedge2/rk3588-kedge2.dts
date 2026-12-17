@@ -24,58 +24,34 @@
 		stdout-path = "serial2:1500000n8";
 	};
 
-	memory@0 {
+	/* 8 GiB DRAM. Skip [0, 2MiB) TFA TZRAM; the phys pool would
+	 * otherwise put bookkeeping at 0x10000 and hang.
+	 *   0x00200000..0x10000000   Rooibok host
+	 *   0x10000000..0x18000000   UOS VM (reserved)
+	 *   0x18000000..0x200000000  AIBox-OS VM (reserved)
+	 */
+	memory@200000 {
 		device_type = "memory";
-		reg = <0x0 0x0 0x2 0x0>;
+		reg = <0x0 0x00200000 0x1 0xffe00000>;
 	};
 
-	/* [20261214] HEE heap vs aibox VM RAM inside the 1GiB MDI window.
-	 * Aibox was tbox: guest_manager memory = grt,aibox-reserved. */
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
 
-		hee-region@200000 {
+		uos@10000000 {
+			compatible = "rooibok,uos-reserved";
 			no-map;
-			reg = <0x0 0x00200000 0x0 0x3fe00000>;
-			offset = <0x10000>;
+			reg = <0x0 0x10000000 0x0 0x08000000>;
+			cpus = <&cpu0 &cpu1>;
 		};
 
-		mblock-3-vmlog_sink_sos@1e000000 {
-			compatible = "grt,vmlog-sink-sos";
+		aibox@18000000 {
+			compatible = "rooibok,aibox-reserved";
 			no-map;
-			reg = <0x0 0x1e000000 0x0 0x00100000>;
-		};
-
-		mblock-4-vmlog_sink_aibox@1e100000 {
-			compatible = "grt,vmlog-sink-aibox";
-			no-map;
-			reg = <0x0 0x1e100000 0x0 0x00100000>;
-		};
-
-		mblock-1-rproc_reserved@1e200000 {
-			compatible = "grt,rproc_reserved";
-			no-map;
-			reg = <0x0 0x1e200000 0x0 0x00e00000>;
-		};
-
-		mblock-2-rproc_reserved_aibox@1f000000 {
-			compatible = "grt,rproc_reserved";
-			no-map;
-			reg = <0x0 0x1f000000 0x0 0x01000000>;
-		};
-
-		sos-reserved@10000000 {
-			compatible = "grt,sos-reserved";
-			no-map;
-			reg = <0x0 0x10000000 0x0 0x0e000000>;
-		};
-
-		aibox-reserved@20000000 {
-			compatible = "grt,aibox-reserved";
-			no-map;
-			reg = <0x0 0x20000000 0x0 0x20000000>;
+			reg = <0x0 0x18000000 0x1 0xe8000000>;
+			cpus = <&cpu2 &cpu3 &cpu4 &cpu5 &cpu6 &cpu7>;
 		};
 	};
 
@@ -83,49 +59,49 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		cpu@0 {
+		cpu0: cpu@0 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x0>;
 			enable-method = "psci";
 		};
-		cpu@100 {
+		cpu1: cpu@100 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x100>;
 			enable-method = "psci";
 		};
-		cpu@200 {
+		cpu2: cpu@200 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x200>;
 			enable-method = "psci";
 		};
-		cpu@300 {
+		cpu3: cpu@300 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
 			reg = <0x300>;
 			enable-method = "psci";
 		};
-		cpu@400 {
+		cpu4: cpu@400 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x400>;
 			enable-method = "psci";
 		};
-		cpu@500 {
+		cpu5: cpu@500 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x500>;
 			enable-method = "psci";
 		};
-		cpu@600 {
+		cpu6: cpu@600 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x600>;
 			enable-method = "psci";
 		};
-		cpu@700 {
+		cpu7: cpu@700 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a76";
 			reg = <0x700>;

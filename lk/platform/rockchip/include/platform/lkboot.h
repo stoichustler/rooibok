@@ -3,11 +3,11 @@
 #include <platform/rockchip.h>
 
 /*
- * GPT partition names. Override at build time, e.g.
- *   make lk PLAT=rk3566 LKBOOT_KERNEL_PART=boot
+ * GPT FIT slot for host lkboot. Override at build time, e.g.
+ *   make lk BOARD=kedge2 LKBOOT_KERNEL_PART=rooibok
  */
 #ifndef LKBOOT_KERNEL_PART
-#define LKBOOT_KERNEL_PART "kernel"
+#define LKBOOT_KERNEL_PART "rooibok"
 #endif
 #ifndef LKBOOT_RAMDISK_PART
 #define LKBOOT_RAMDISK_PART "ramdisk"

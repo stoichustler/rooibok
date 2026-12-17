@@ -1,0 +1,188 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/bootfs_files_for_assembly.gni")
+
+# Suckless sbase for the Rooibok serial shell. Bootfs only: no /core,
+# dash-launcher, or //third_party/sbase packages.
+
+config("sbase_config") {
+  visibility = [ ":*" ]
+  include_dirs = [ "." ]
+  cflags = [
+    "-Wno-conversion",
+    "-Wno-implicit-fallthrough",
+    "-Wno-missing-field-initializers",
+    "-Wno-sign-compare",
+    "-Wno-sometimes-uninitialized",
+    "-Wno-strict-prototypes",
+    "-Wno-tautological-constant-out-of-range-compare",
+    "-Wno-unused-but-set-global",
+    "-Wno-write-strings",
+  ]
+}
+
+source_set("libutf") {
+  visibility = [ ":*" ]
+  sources = [
+    "libutf/fgetrune.c",
+    "libutf/fputrune.c",
+    "libutf/isalnumrune.c",
+    "libutf/isalpharune.c",
+    "libutf/isblankrune.c",
+    "libutf/iscntrlrune.c",
+    "libutf/isdigitrune.c",
+    "libutf/isgraphrune.c",
+    "libutf/isprintrune.c",
+    "libutf/ispunctrune.c",
+    "libutf/isspacerune.c",
+    "libutf/istitlerune.c",
+    "libutf/isxdigitrune.c",
+    "libutf/lowerrune.c",
+    "libutf/rune.c",
+    "libutf/runetype.c",
+    "libutf/upperrune.c",
+    "libutf/utf.c",
+    "libutf/utftorunestr.c",
+  ]
+  configs += [ ":sbase_config" ]
+}
+
+source_set("libutil") {
+  visibility = [ ":*" ]
+  sources = [
+    "libutil/concat.c",
+    "libutil/cp.c",
+    "libutil/crypt.c",
+    "libutil/ealloc.c",
+    "libutil/enmasse.c",
+    "libutil/eprintf.c",
+    "libutil/eregcomp.c",
+    "libutil/estrtod.c",
+    "libutil/fnck.c",
+    "libutil/fshut.c",
+    "libutil/getlines.c",
+    "libutil/human.c",
+    "libutil/linecmp.c",
+    "libutil/md5.c",
+    "libutil/memmem.c",
+    "libutil/mkdirp.c",
+    "libutil/mode.c",
+    "libutil/parseoffset.c",
+    "libutil/putword.c",
+    "libutil/reallocarray.c",
+    "libutil/recurse.c",
+    "libutil/rm.c",
+    "libutil/sha1.c",
+    "libutil/sha224.c",
+    "libutil/sha256.c",
+    "libutil/sha384.c",
+    "libutil/sha512-224.c",
+    "libutil/sha512-256.c",
+    "libutil/sha512.c",
+    "libutil/strcasestr.c",
+    "libutil/strlcat.c",
+    "libutil/strlcpy.c",
+    "libutil/strsep.c",
+    "libutil/strtonum.c",
+    "libutil/unescape.c",
+  ]
+  configs += [ ":sbase_config" ]
+}
+
+# Same set Fuchsia enables. Skip tools that need missing APIs or that
+# dash already provides as builtins (echo, mv, printf, pwd, test, ...).
+sbase_binaries = [
+  "basename",
+  "cal",
+  "cat",
+  "cksum",
+  "cmp",
+  "cols",
+  "comm",
+  "cp",
+  "cut",
+  "date",
+  "dirname",
+  "du",
+  "ed",
+  "env",
+  "expand",
+  "expr",
+  "find",
+  "fold",
+  "grep",
+  "head",
+  "hostname",
+  "join",
+  "link",
+  "ls",
+  "md5sum",
+  "mkdir",
+  "mktemp",
+  "nl",
+  "od",
+  "paste",
+  "pathchk",
+  "printenv",
+  "readlink",
+  "rev",
+  "rm",
+  "rmdir",
+  "sed",
+  "seq",
+  "sha1sum",
+  "sha224sum",
+  "sha256sum",
+  "sha384sum",
+  "sha512-224sum",
+  "sha512-256sum",
+  "sha512sum",
+  "sleep",
+  "sort",
+  "split",
+  "sponge",
+  "strings",
+  "sync",
+  "tail",
+  "tar",
+  "tee",
+  "tftp",
+  "touch",
+  "tr",
+  "tsort",
+  "tty",
+  "unexpand",
+  "uniq",
+  "unlink",
+  "uudecode",
+  "uuencode",
+  "wc",
+  "which",
+  "xargs",
+  "xinstall",
+  "yes",
+]
+
+foreach(bin, sbase_binaries) {
+  executable(bin) {
+    visibility = [ ":*" ]
+    output_name = bin
+    sources = [ "${bin}.c" ]
+    deps = [
+      ":libutf",
+      ":libutil",
+      "//sdk/lib/fdio",
+      "//src/zircon/lib/zircon",
+    ]
+    configs += [ ":sbase_config" ]
+  }
+}
+
+bootfs_files_for_assembly("bootfs") {
+  deps = []
+  foreach(bin, sbase_binaries) {
+    deps += [ ":${bin}" ]
+  }
+}

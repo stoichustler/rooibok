@@ -3,7 +3,6 @@
 // found in the LICENSE file.
 {
     include: [
-        "//src/connectivity/network/lib/net_interfaces/client.shard.cml",
         "//src/sys/test_runners/tmp_storage.shard.cml",
         "inspect/offer.shard.cml",
         "syslog/client.shard.cml",
@@ -35,7 +34,12 @@
             from: "#vmm",
         },
         {
+            protocol: "fuchsia.net.interfaces.State",
+            availability: "optional",
+        },
+        {
             protocol: [ "fuchsia.memorypressure.Provider" ],
+            availability: "optional",
         },
     ],
     offer: [

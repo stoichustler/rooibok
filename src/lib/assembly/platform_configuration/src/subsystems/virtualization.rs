@@ -16,8 +16,11 @@ impl DefineSubsystemConfiguration<PlatformVirtualizationConfig> for Virtualizati
     ) -> anyhow::Result<()> {
         if virtualization_config.enabled {
             ensure!(
-                *context.feature_set_level == FeatureSetLevel::Standard,
-                "Virtualization is only supported in the default feature set level"
+                matches!(
+                    context.feature_set_level,
+                    FeatureSetLevel::Standard | FeatureSetLevel::Bootstrap
+                ),
+                "Virtualization is only supported in the default or bootstrap feature set levels"
             );
             builder.platform_bundle("virtualization_support");
         }

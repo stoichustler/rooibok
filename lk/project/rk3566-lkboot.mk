@@ -1,5 +1,5 @@
 # LK as BL33 on Radxa ZERO 3W (RK3566). TFA enters this at EL2, same as QEMU.
-# Linked at U-Boot TEXT_BASE 0x00a00000. Kernel + ramdisk from eMMC GPT.
+# Linked at U-Boot TEXT_BASE 0x00a00000. Host FIT from GPT `rooibok`.
 LK_BOOTLOADER := 1
 LK_FIRMWARE := rk
 WITH_SMP := 0

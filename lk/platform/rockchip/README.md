@@ -1,7 +1,7 @@
 # Rockchip (RK356x / RK3588)
 
 BL33 at `0x00a00000`. SPL (idbloader) loads the `uboot` GPT slot (LBA
-`0x4000`); `make flash` writes `lk.img` there and the HEE combo to `kernel`.
+`0x4000`); `make flash` writes `lk.img` there and `rooibok.img` to `rooibok`.
 
 | | RK3566 ZERO 3W | RK3588S Edge 2 |
 |--|--|--|
@@ -10,15 +10,22 @@ BL33 at `0x00a00000`. SPL (idbloader) loads the `uboot` GPT slot (LBA
 | baud | 1.5 Mbps, left as SPL programmed it | same |
 | GIC | v3 GICD `0xfd400000` GICR `0xfd460000` | v3 GICD `0xfe600000` GICR `0xfe680000` |
 | eMMC | SDHCI `0xfe310000` | SDHCI `0xfe2e0000` |
-| kernel load | `0x04000000` (combo, 128 MiB GPT) | same |
-| ramdisk | optional `0x0a200000` | same |
+| kernel load | `0x04000000` (from GPT `rooibok`) | `0x04000000` (host 256 MiB window) |
+| ramdisk | `0x0a200000` (ZBI in FIT) | `0x04800000` (inside 256 MiB) |
+
+kedge2 DRAM split (see `lk/boards/kedge2/rk3588-kedge2.dts`):
+
+| | range | size | pCPU | LK project |
+|--|--|--|--|--|
+| Rooibok host | `0x00000000..0x10000000` | 256 MiB | 0–1 shared | `rk3588-lkboot` |
+| UOS | `0x10000000..0x18000000` | 128 MiB | 0, 1 | `rk3588-vboot-uos` |
+| AIBox-OS | `0x18000000..0x200000000` | 7.625 GiB | 2–7 | `rk3588-vboot-aibox` |
 
 Numbers from u-boot-zero3w / u-boot-kedge2 DTS and `rk3568_common.h` / `rk3588_common.h`.
 
-Payload type is from magic (ARM64 Linux Image / ZBI), not a hardcoded filename. GPT names can be overridden:
+Host LK loads GPT `rooibok` (`rooibok.img`). Guest LK loads `rooibok-uos` / `rooibok-aibox`.
 
 ```sh
-make lk BOARD=zero3w LKBOOT_KERNEL_PART=boot LKBOOT_RAMDISK_PART=initrd
 make lk BOARD=zero3w
 make lk BOARD=kedge2
 make flash BOARD=zero3w

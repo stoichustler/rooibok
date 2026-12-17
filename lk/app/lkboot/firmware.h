@@ -16,12 +16,12 @@ __BEGIN_CDECLS
 /*
  * Firmware payload source for the BL33 bootloader.
  *
- * QEMU: fw_cfg. RK: GPT slots named LKBOOT_KERNEL_PART / LKBOOT_RAMDISK_PART.
- * Kernel is identified by the ARM64 Linux Image magic; ramdisk by ZBI
- * container magic (or the GPT slot size if the header has no size).
+ * QEMU: fw_cfg kernel + initrd.
+ * RK: GPT slot LKBOOT_KERNEL_PART is a FIT (rooibok.img); kernel and
+ * ramdisk are FIT images. Board DTB is the embedded one, not in the FIT.
  */
 #ifndef LKBOOT_KERNEL_PART
-#define LKBOOT_KERNEL_PART "kernel"
+#define LKBOOT_KERNEL_PART "rooibok"
 #endif
 #ifndef LKBOOT_RAMDISK_PART
 #define LKBOOT_RAMDISK_PART "ramdisk"

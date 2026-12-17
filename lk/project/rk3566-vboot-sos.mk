@@ -7,7 +7,7 @@ KERNEL_LOAD_OFFSET := 0x11000000
 # sos-reserved end (0x10000000+0x0e000000), not the 224MiB window size.
 MEMSIZE := 0x1e000000
 VBOOT_AUTORUN := 1
-VBOOT_FIT_PART := clout-sos
+VBOOT_FIT_PART := rooibok-uos
 VBOOT_FIT_PHYS := 0x18000000
 
 GLOBAL_DEFINES += \

@@ -1,0 +1,13 @@
+Name: sbase
+Upstream Git: http://git.suckless.org/sbase/
+Version: 30fd43d7f3b8716054eb9867c835aadc423f652c
+Security Critical: yes
+License: MIT/X
+License File: LICENSE
+License Android Compatible: yes
+Description:
+
+A collection of commonly used command line utilities commonly found on
+UNIX-like systems.
+
+- Rooibok: bootfs binaries under //src/rooibok/bin/sbase (no /core).

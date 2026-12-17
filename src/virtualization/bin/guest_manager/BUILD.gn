@@ -11,7 +11,9 @@ group("packages") {
   testonly = true
 
   deps = [
+    ":aibox_guest_manager",
     ":debian_guest_manager",
+    ":uos_guest_manager",
     ":zircon_guest_manager",
   ]
 }
@@ -93,6 +95,36 @@ fuchsia_component("debian_guest_manager_cmp") {
     "//src/virtualization/bin/vmm:vmm_component",
   ]
   component_name = "debian_guest_manager"
+}
+
+fuchsia_package("uos_guest_manager") {
+  deps = [ ":uos_guest_manager_cmp" ]
+  subpackages = [ "//src/virtualization/packages/rooibok_uos:uos_guest" ]
+}
+
+fuchsia_component("uos_guest_manager_cmp") {
+  visibility = [ ":*" ]
+  manifest = "meta/uos_guest_manager.cml"
+  deps = [
+    ":bin",
+    "//src/virtualization/bin/vmm:vmm_component",
+  ]
+  component_name = "uos_guest_manager"
+}
+
+fuchsia_package("aibox_guest_manager") {
+  deps = [ ":aibox_guest_manager_cmp" ]
+  subpackages = [ "//src/virtualization/packages/rooibok_aibox:aibox_guest" ]
+}
+
+fuchsia_component("aibox_guest_manager_cmp") {
+  visibility = [ ":*" ]
+  manifest = "meta/aibox_guest_manager.cml"
+  deps = [
+    ":bin",
+    "//src/virtualization/bin/vmm:vmm_component",
+  ]
+  component_name = "aibox_guest_manager"
 }
 
 cc_test_executable("guest_manager_test_bin") {

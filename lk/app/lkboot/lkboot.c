@@ -5,12 +5,9 @@
  * license that can be found in the LICENSE file or at
  * https://opensource.org/licenses/MIT
  *
- * BL33 bootloader, following lk2 app/mt_boot:
- *   boot_linux_from_firmware()  load kernel image + ramdisk
- *   boot_linux_fdt()            fill /chosen, lkbootloader
- *
- * Kernel  = ARM64 Linux Image (boot-shim, Linux, … — identified by magic)
- * Ramdisk = ZBI or raw initrd
+ * Host BL33: load Rooibok (boot-shim + ZBI) and jump.
+ *   QEMU: fw_cfg kernel + initrd
+ *   RK:   GPT FIT `rooibok` (rooibok.img); board DTB is embedded
  *
  * Load addresses and GPT names come from platform/lkboot.h.
  */
@@ -194,7 +191,6 @@ int boot_linux_from_firmware(void) {
     }
     arch_clean_cache_range((addr_t)kernel_va, ROUNDUP(kernel_sz, CACHE_LINE));
 
-    /* Combo already has bootfs; ramdisk slot is optional. */
     err = firmware_ramdisk_size(&ramdisk_sz);
     if (err == NO_ERROR && ramdisk_sz > 0 && ramdisk_sz <= RAMDISK_MAX) {
         ramdisk_va = map_payload("vm_ramdisk", RAMDISK_PHYS, ramdisk_sz);
@@ -234,6 +230,6 @@ static int cmd_lkboot(int argc, const console_cmd_args *argv) {
 }
 
 STATIC_COMMAND_START
-STATIC_COMMAND("lkboot", "load GPT kernel and jump to Momentum OS", &cmd_lkboot)
+STATIC_COMMAND("lkboot", "load GPT rooibok FIT and jump", &cmd_lkboot)
 STATIC_COMMAND_END(lkboot);
 #endif

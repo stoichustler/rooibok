@@ -257,8 +257,9 @@ pub async fn handle_list<P: PlatformServices>(
         None => {
             let mut managers = Vec::new();
             for guest_type in arguments::GuestType::all_guests() {
-                let manager = services.connect_to_manager(guest_type).await?;
-                managers.push((guest_type.to_string(), manager));
+                if let Ok(manager) = services.connect_to_manager(guest_type).await {
+                    managers.push((guest_type.to_string(), manager));
+                }
             }
             Ok(GuestList::Summary(get_environment_summary(managers).await?))
         }

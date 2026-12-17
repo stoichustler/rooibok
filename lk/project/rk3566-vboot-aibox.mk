@@ -7,7 +7,7 @@ KERNEL_LOAD_OFFSET := 0x21000000
 # aibox-reserved end (0x20000000+0x20000000), not the 512MiB window size.
 MEMSIZE := 0x40000000
 VBOOT_AUTORUN := 1
-VBOOT_FIT_PART := clout-aibox
+VBOOT_FIT_PART := rooibok-aibox
 VBOOT_FIT_PHYS := 0x28000000
 
 GLOBAL_DEFINES += \

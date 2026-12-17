@@ -1,4 +1,4 @@
-# Headless virt product: keep core + virtualization, drop multimedia AIBs.
+# Headless virt product: Fxfs + virtualization. /core holds guest_manager.
 
 declare_args() {
   rooibok_headless_virt = false
@@ -32,6 +32,15 @@ rooibok_omit_aib_globs = [
   "wlan_*",
   "thread_lowpan*",
   "location_*",
+  "core_realm_eng",
+  "core_realm_networking*",
+  "core_realm_user_and_userdebug",
+  "core_realm_development_access*",
+  "common_standard*",
+  "standard_*",
+  "no_update_checker*",
+  "system_update*",
+  "pkgfs*",
   "core_realm_networking*",
   "network_realm*",
   "network_drivers_*",

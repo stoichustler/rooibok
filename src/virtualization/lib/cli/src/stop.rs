@@ -136,7 +136,9 @@ async fn graceful_stop_guest<P: PlatformServices>(
             send_stop_shell_command(ShutdownCommand::ZirconShutdownCommand, guest_endpoint.clone())
                 .await
         }
-        arguments::GuestType::Debian => {
+        arguments::GuestType::Debian
+        | arguments::GuestType::Uos
+        | arguments::GuestType::Aibox => {
             send_stop_shell_command(ShutdownCommand::DebianShutdownCommand, guest_endpoint.clone())
                 .await
         }

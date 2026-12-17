@@ -646,6 +646,16 @@
             source_availability: "unknown",
         },
         {
+            protocol: [ "fuchsia.virtualization.UosGuestManager" ],
+            from: "#uos-guest-manager",
+            source_availability: "unknown",
+        },
+        {
+            protocol: [ "fuchsia.virtualization.AiboxGuestManager" ],
+            from: "#aibox-guest-manager",
+            source_availability: "unknown",
+        },
+        {
             protocol: [
                 "fuchsia.tracing.controller.Provisioner",
                 "fuchsia.tracing.controller.Session",

@@ -1,5 +1,5 @@
-# Rooibok virt product: Standard/eng with virtualization.
-# No media/UI/graphics/netstack/OTA/cobalt/setui/intl/testing/perfetto.
+# Rooibok virt product: Standard/eng hypervisor host with Fxfs.
+# /core has guest_manager. VMM is in bootstrap. No OTA.
 
 rooibok_headless_virt = true
 fxfs_blob = true

@@ -5,13 +5,13 @@
 #   make flash BOARD=kedge2
 #
 # Boot images:
-#   SPL loader      — Maskrom `db` only (not a GPT slot)
-#   lk.img          — GPT `uboot`        TFA BL31 + LK BL33 FIT
-#   kernel          — GPT `kernel`       ARM64 Image (boot-shim, or combo)
-#   lk-sos.img      — GPT `lk-sos`       SOS guest LK vboot
-#   clout-sos.img   — GPT `clout-sos`    SOS FIT
-#   lk-aibox.img    — GPT `lk-aibox`     aibox guest LK vboot
-#   clout-aibox.img — GPT `clout-aibox`  aibox FIT
+#   SPL loader        — Maskrom `db` only (not a GPT slot)
+#   lk.img            — GPT `uboot`        TFA BL31 + host LK BL33 FIT
+#   rooibok.img       — GPT `rooibok`      host FIT (boot-shim + fuchsia.zbi)
+#   lk-uos.img        — GPT `lk-uos`        UOS guest LK vboot
+#   rooibok-uos.img   — GPT `rooibok-uos`   UOS FIT
+#   lk-aibox.img      — GPT `lk-aibox`      AIBox-OS guest LK vboot
+#   rooibok-aibox.img — GPT `rooibok-aibox` AIBox-OS FIT
 set -euo pipefail
 
 BOARDS="$(cd "$(dirname "$0")" && pwd)"
@@ -21,8 +21,8 @@ TOOL="${TOOL:-$(command -v rkdeveloptool || true)}"
 FLASH_GPT="${FLASH_GPT:-1}"
 FLASH_RESET="${FLASH_RESET:-0}"
 FLASH_LK="${FLASH_LK:-1}"
-FLASH_KERNEL="${FLASH_KERNEL:-1}"
-FLASH_SOS="${FLASH_SOS:-1}"
+FLASH_ROOIBOK="${FLASH_ROOIBOK:-${FLASH_KERNEL:-1}}"
+FLASH_UOS="${FLASH_UOS:-${FLASH_SOS:-1}}"
 FLASH_AIBOX="${FLASH_AIBOX:-1}"
 FLASH_FVM="${FLASH_FVM:-0}"
 FLASH_STORAGE="${FLASH_STORAGE:-}"
@@ -34,27 +34,26 @@ case "$BOARD" in
   zero3w)
     RK_LOADER="${RK_LOADER:-$BOARDS/zero3w/rk356x_spl_loader.bin}"
     PARAM="${PARAM:-$BOARDS/zero3w/rk3566-parameter.txt}"
-    KERNEL="${KERNEL:-$ROOT/out/${BOARD}/obj/build/images/fuchsia/product_bundle/system_a/linux-arm64-boot-shim.bin}"
     FLASH_PPT="${FLASH_PPT:-1}"
     DB_SLEEP="${DB_SLEEP:-2}"
     ;;
   kedge2)
     RK_LOADER="${RK_LOADER:-$BOARDS/kedge2/rk3588_spl_loader.bin}"
     PARAM="${PARAM:-$BOARDS/kedge2/rk3588-parameter.txt}"
-    KERNEL="${KERNEL:-$ROOT/out/${BOARD}/obj/build/images/fuchsia/product_bundle/system_a/linux-arm64-boot-shim.bin}"
     FLASH_PPT="${FLASH_PPT:-0}"
     DB_SLEEP="${DB_SLEEP:-5}"
     ;;
   *) echo "error: BOARD=$BOARD is not zero3w or kedge2" >&2; exit 1 ;;
 esac
 OUTDIR="${OUTDIR:-$ROOT/out/${BOARD}/lk}"
-LK_SOS="${LK_SOS:-$OUTDIR/lk-sos.img}"
-CLOUT_SOS="${CLOUT_SOS:-$ROOT/out/${BOARD}/sos/clout-sos.img}"
+ROOIBOK="${ROOIBOK:-$ROOT/out/${BOARD}/rooibok.img}"
+LK_UOS="${LK_UOS:-$OUTDIR/lk-uos.img}"
+ROOIBOK_UOS="${ROOIBOK_UOS:-$ROOT/out/${BOARD}/uos/rooibok-uos.img}"
 LK_AIBOX="${LK_AIBOX:-$OUTDIR/lk-aibox.img}"
-CLOUT_AIBOX="${CLOUT_AIBOX:-$ROOT/out/${BOARD}/sos/clout-aibox.img}"
+ROOIBOK_AIBOX="${ROOIBOK_AIBOX:-$ROOT/out/${BOARD}/aibox/rooibok-aibox.img}"
 
 if [ "$(id -u)" -ne 0 ] && [ "$FLASH_SUDO" = "1" ]; then
-  exec sudo --preserve-env=PATH,BOARD,TOOL,RK_LOADER,OUTDIR,PARAM,KERNEL,LK_SOS,CLOUT_SOS,LK_AIBOX,CLOUT_AIBOX,FLASH_GPT,FLASH_RESET,FLASH_LK,FLASH_KERNEL,FLASH_SOS,FLASH_AIBOX,FLASH_FVM,FLASH_STORAGE,FLASH_UBOOT \
+  exec sudo --preserve-env=PATH,BOARD,TOOL,RK_LOADER,OUTDIR,PARAM,ROOIBOK,KERNEL,LK_UOS,ROOIBOK_UOS,LK_AIBOX,ROOIBOK_AIBOX,FLASH_GPT,FLASH_RESET,FLASH_LK,FLASH_ROOIBOK,FLASH_KERNEL,FLASH_UOS,FLASH_SOS,FLASH_AIBOX,FLASH_FVM,FLASH_STORAGE,FLASH_UBOOT \
     "$0" "$@"
 fi
 
@@ -79,11 +78,11 @@ echo "    BOARD   $BOARD"
 echo "    PARAM   $PARAM"
 echo "    LOADER  $RK_LOADER"
 echo "    LK      $LK_IMG"
-echo "    KERNEL     $KERNEL"
-echo "    LK-SOS     $LK_SOS"
-echo "    CLOUT-SOS  $CLOUT_SOS"
-echo "    LK-AIBOX   $LK_AIBOX"
-echo "    CLOUT-AIBOX $CLOUT_AIBOX"
+echo "    ROOIBOK       $ROOIBOK"
+echo "    LK-UOS        $LK_UOS"
+echo "    ROOIBOK-UOS   $ROOIBOK_UOS"
+echo "    LK-AIBOX      $LK_AIBOX"
+echo "    ROOIBOK-AIBOX $ROOIBOK_AIBOX"
 
 ld_out="$(rk ld 2>/dev/null || true)"
 echo "$ld_out"
@@ -120,26 +119,17 @@ fi
 # Named partitions (wlx/ppt) query the live GPT. RK3588 usbplug often
 # never returns from that; write the known LBAs from parameter.txt instead.
 LBA_UBOOT=0x4000
-LBA_KERNEL=0x8000
-LBA_LK_SOS=0x48000
-LBA_CLOUT_SOS=0x4a000
+LBA_ROOIBOK=0x8000
+LBA_LK_UOS=0x48000
+LBA_ROOIBOK_UOS=0x4a000
 LBA_LK_AIBOX=0x6a000
-LBA_CLOUT_AIBOX=0x6c000
+LBA_ROOIBOK_AIBOX=0x6c000
 LBA_FVM=0x8c000
 
 if [ "$FLASH_LK" = "1" ]; then
   [ -f "$LK_IMG" ] || die "missing $LK_IMG (make lk BOARD=$BOARD)"
   echo "==> write uboot  LBA ${LBA_UBOOT}  $LK_IMG"
   rk wl ${LBA_UBOOT} "$LK_IMG"
-fi
-
-if [ "$FLASH_KERNEL" = "1" ]; then
-  if [ ! -f "$KERNEL" ]; then
-    echo "==> skip kernel  missing $KERNEL"
-  else
-    echo "==> write kernel  LBA ${LBA_KERNEL}  $KERNEL"
-    rk wl ${LBA_KERNEL} "$KERNEL"
-  fi
 fi
 
 flash_named() {
@@ -155,10 +145,11 @@ flash_named() {
   rk wl ${lba} "$img"
 }
 
-flash_named "$FLASH_SOS"   "$LBA_LK_SOS"      "$LK_SOS"      "lk-sos"
-flash_named "$FLASH_SOS"   "$LBA_CLOUT_SOS"   "$CLOUT_SOS"   "clout-sos"
-flash_named "$FLASH_AIBOX" "$LBA_LK_AIBOX"    "$LK_AIBOX"    "lk-aibox"
-flash_named "$FLASH_AIBOX" "$LBA_CLOUT_AIBOX" "$CLOUT_AIBOX" "clout-aibox"
+flash_named "$FLASH_ROOIBOK" "$LBA_ROOIBOK"        "$ROOIBOK"        "rooibok"
+flash_named "$FLASH_UOS"     "$LBA_LK_UOS"         "$LK_UOS"         "lk-uos"
+flash_named "$FLASH_UOS"   "$LBA_ROOIBOK_UOS"    "$ROOIBOK_UOS"    "rooibok-uos"
+flash_named "$FLASH_AIBOX" "$LBA_LK_AIBOX"      "$LK_AIBOX"      "lk-aibox"
+flash_named "$FLASH_AIBOX" "$LBA_ROOIBOK_AIBOX"  "$ROOIBOK_AIBOX"  "rooibok-aibox"
 
 if [ "$FLASH_FVM" = "1" ]; then
   fvm=""
@@ -180,13 +171,13 @@ fi
 cat <<EOF
 
 GPT slots (512-byte sectors):
-  uboot       LBA 0x4000   lk.img          TFA+LK FIT
-  kernel      LBA 0x8000   kernel          ARM64 Image
-  lk-sos      LBA 0x48000  lk-sos.img      SOS LK vboot
-  clout-sos   LBA 0x4a000  clout-sos.img   SOS FIT
-  lk-aibox    LBA 0x6a000  lk-aibox.img    aibox LK vboot
-  clout-aibox LBA 0x6c000  clout-aibox.img aibox FIT
-  fvm         LBA 0x8c000  grow
+  uboot         LBA 0x4000   lk.img            TFA+host LK FIT
+  rooibok       LBA 0x8000   rooibok.img       host FIT
+  lk-uos        LBA 0x48000  lk-uos.img        UOS LK vboot
+  rooibok-uos   LBA 0x4a000  rooibok-uos.img   UOS FIT
+  lk-aibox      LBA 0x6a000  lk-aibox.img      AIBox-OS LK vboot
+  rooibok-aibox LBA 0x6c000  rooibok-aibox.img AIBox-OS FIT
+  fvm           LBA 0x8c000  grow
 
 Serial: picocom -b 1500000 /dev/ttyUSB0
 

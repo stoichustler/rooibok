@@ -10,6 +10,8 @@ pub enum GuestType {
     Debian,
     Termina,
     Zircon,
+    Uos,
+    Aibox,
 }
 
 impl FromArgValue for GuestType {
@@ -18,9 +20,11 @@ impl FromArgValue for GuestType {
             "debian" => Ok(Self::Debian),
             "termina" => Ok(Self::Termina),
             "zircon" => Ok(Self::Zircon),
+            "uos" => Ok(Self::Uos),
+            "aibox" => Ok(Self::Aibox),
             _ => Err(format!(
                 "Unrecognized guest type \"{}\". Supported guest types are: \
-                \"debian\", \"termina\", \"zircon\".",
+                \"debian\", \"termina\", \"zircon\", \"uos\", \"aibox\".",
                 value
             )),
         }
@@ -33,6 +37,8 @@ impl fmt::Display for GuestType {
             GuestType::Debian => write!(f, "debian"),
             GuestType::Termina => write!(f, "termina"),
             GuestType::Zircon => write!(f, "zircon"),
+            GuestType::Uos => write!(f, "uos"),
+            GuestType::Aibox => write!(f, "aibox"),
         }
     }
 }
@@ -43,6 +49,8 @@ impl GuestType {
             GuestType::Debian => "/core/debian-guest-manager",
             GuestType::Termina => "/core/termina-guest-manager",
             GuestType::Zircon => "/core/zircon-guest-manager",
+            GuestType::Uos => "/core/uos-guest-manager",
+            GuestType::Aibox => "/core/aibox-guest-manager",
         }
     }
 
@@ -51,6 +59,8 @@ impl GuestType {
             GuestType::Zircon => "fuchsia.virtualization.ZirconGuestManager",
             GuestType::Debian => "fuchsia.virtualization.DebianGuestManager",
             GuestType::Termina => "fuchsia.virtualization.TerminaGuestManager",
+            GuestType::Uos => "fuchsia.virtualization.UosGuestManager",
+            GuestType::Aibox => "fuchsia.virtualization.AiboxGuestManager",
         }
     }
 
@@ -59,6 +69,8 @@ impl GuestType {
             GuestType::Zircon => "//src/virtualization/bundles:zircon",
             GuestType::Debian => "//src/virtualization/bundles:debian",
             GuestType::Termina => "//src/virtualization/bundles:termina",
+            GuestType::Uos => "//src/virtualization/bundles:uos",
+            GuestType::Aibox => "//src/virtualization/bundles:aibox",
         }
     }
 
@@ -67,6 +79,8 @@ impl GuestType {
             GuestType::Zircon => "//src/virtualization/bundles:zircon_core_shards",
             GuestType::Debian => "//src/virtualization/bundles:debian_core_shards",
             GuestType::Termina => "//src/virtualization/bundles:termina_core_shards",
+            GuestType::Uos => "//src/virtualization/bundles:uos_core_shards",
+            GuestType::Aibox => "//src/virtualization/bundles:aibox_core_shards",
         }
     }
 
@@ -75,11 +89,19 @@ impl GuestType {
             GuestType::Zircon => "fuchsia-pkg://fuchsia.com/zircon_guest#meta/zircon_guest.cm",
             GuestType::Debian => "fuchsia-pkg://fuchsia.com/debian_guest#meta/debian_guest.cm",
             GuestType::Termina => "fuchsia-pkg://fuchsia.com/termina_guest#meta/termina_guest.cm",
+            GuestType::Uos => "fuchsia-pkg://fuchsia.com/uos_guest#meta/uos_guest.cm",
+            GuestType::Aibox => "fuchsia-pkg://fuchsia.com/aibox_guest#meta/aibox_guest.cm",
         }
     }
 
     pub fn all_guests() -> Vec<GuestType> {
-        vec![GuestType::Debian, GuestType::Termina, GuestType::Zircon]
+        vec![
+            GuestType::Debian,
+            GuestType::Termina,
+            GuestType::Zircon,
+            GuestType::Uos,
+            GuestType::Aibox,
+        ]
     }
 }
 

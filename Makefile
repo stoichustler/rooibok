@@ -39,6 +39,8 @@ QEMU_RUN ?= 0
 LK_BL31 ?= elf
 TFA_FLAGS ?=
 LK_TEE_PROJECT ?=
+LK_VBOOT_UOS_PROJECT ?=
+LK_VBOOT_AIBOX_PROJECT ?=
 
 # Fuchsia GN host tag is linux-x64; this SDK uses linux-amd64.
 HOST_TAG_SDK := linux-amd64
@@ -84,8 +86,8 @@ help:
 	@echo "make BOARD=<board> [PRODUCT=rooibok] [JOBS=N]"
 	@echo "  boards: $(BOARDS)"
 	@echo "make img    # pack boot-shim + fuchsia.zbi into out/$(BOARD)/rooibok.img"
-	@echo "make lk     # TFA + LK bootloader FIT into out/$(BOARD)/lk/lk.img"
-	@echo "make flash  # rkdeveloptool: SPL + lk.img (+ kernel if built)"
+	@echo "make lk     # TFA + LK FIT (and guest vboot, if the board has them)"
+	@echo "make flash  # rkdeveloptool: SPL + lk.img + rooibok.img"
 	@echo "make qemu   # boot the assembled product in QEMU"
 	@echo "  RUST_INCREMENTAL=1  # rustc incremental cache under out/<board>/"
 	@echo "  ROOIBOK_SDK=$(ROOIBOK_SDK)"
@@ -293,6 +295,7 @@ $(OUT)/.third_party.stamp: $(OUT)/.srcroot.stamp
 # Objects stay under out/<board>/lk/build-<project>/; installed names match
 # lk/its/*.its. Rockchip SPL wants the packed FIT (lk.img), not raw lk.bin.
 lk:
+	@echo "<== building lk bootloader"
 	@mkdir -p "$(LK_OUT)"
 	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
 	  PROJECT=$(LK_PROJECT) \
@@ -300,6 +303,20 @@ lk:
 	  TOOLCHAIN_PREFIX="$(LK_GCC)"
 	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.bin" "$(LK_BIN)"
 	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.elf" "$(LK_OUT)/lk.elf"
+ifneq ($(LK_VBOOT_UOS_PROJECT),)
+	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
+	  PROJECT=$(LK_VBOOT_UOS_PROJECT) \
+	  BUILDROOT="$(LK_OUT)" \
+	  TOOLCHAIN_PREFIX="$(LK_GCC)"
+	@cp -f "$(LK_OUT)/build-$(LK_VBOOT_UOS_PROJECT)/lk.bin" "$(LK_OUT)/lk-uos.img"
+endif
+ifneq ($(LK_VBOOT_AIBOX_PROJECT),)
+	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
+	  PROJECT=$(LK_VBOOT_AIBOX_PROJECT) \
+	  BUILDROOT="$(LK_OUT)" \
+	  TOOLCHAIN_PREFIX="$(LK_GCC)"
+	@cp -f "$(LK_OUT)/build-$(LK_VBOOT_AIBOX_PROJECT)/lk.bin" "$(LK_OUT)/lk-aibox.img"
+endif
 ifneq ($(LK_TEE_PROJECT),)
 	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
 	  PROJECT=$(LK_TEE_PROJECT) \
@@ -332,16 +349,19 @@ endif
 	@command -v dtc >/dev/null || { echo "dtc not found. Install: apt install device-tree-compiler"; exit 1; }
 	@mkimage -f "$(LK_OUT)/lk.its" "$(LK_IMG)"
 
-# Maskrom/Loader: GPT + SPL from lk/boards/<board>/, lk.img to uboot LBA 0x4000.
+# Maskrom/Loader: GPT + SPL from lk/boards/<board>/, lk.img to uboot LBA 0x4000,
+# rooibok.img to GPT `rooibok`. Guest FITs if present.
 flash: lk
+	@echo "flashing all built to $(BOARD)"
 	@test "$(LK_FLASH)" = 1 || { echo "BOARD=$(BOARD) has no flash path"; exit 1; }
-	@BOARD=$(BOARD) OUTDIR="$(LK_OUT)" KERNEL="$(BOOT_SHIM)" \
+	@BOARD=$(BOARD) OUTDIR="$(LK_OUT)" ROOIBOK="$(ROOIBOK_IMG)" \
 	  "$(LK_DIR)/boards/flash.sh"
 
 # FIT of boot-shim + fuchsia.zbi. mkimage -E keeps payloads outside the FDT
 # (the ZBI is tens of MiB). /incbin/ is resolved relative to the ITS, so the
 # generated ITS sits next to the product files. Load addrs follow lkboot.
 img: ninja
+	@echo "<== generating rooibok.img"
 	@test -f "$(BOOT_SHIM)" || { echo "missing $(BOOT_SHIM); run make BOARD=$(BOARD)"; exit 1; }
 	@test -f "$(FUCHSIA_ZBI)" || { echo "missing $(FUCHSIA_ZBI); run make BOARD=$(BOARD)"; exit 1; }
 	@command -v mkimage >/dev/null || { echo "mkimage not found. Install: apt install u-boot-tools"; exit 1; }
@@ -355,6 +375,7 @@ img: ninja
 # Boot the assembled product: Linux arm64 boot shim as -kernel, fuchsia.zbi as
 # -initrd, and fxfs.blk as virtio-blk. snapshot=on keeps the built disk clean.
 qemu: ninja
+	@echo "<== booting Rooibok on QEMU"
 	@test "$(QEMU_RUN)" = 1 || { echo "BOARD=$(BOARD) has no qemu run path"; exit 1; }
 	@test -x "$(QEMU_BIN)" || { echo "missing $(QEMU_BIN)"; exit 1; }
 	@test -f "$(BOOT_SHIM)" || { echo "missing $(BOOT_SHIM); run make BOARD=$(BOARD)"; exit 1; }
@@ -378,4 +399,9 @@ qemu: ninja
 	  -initrd "$(FUCHSIA_ZBI)"
 
 clean:
+	@echo "<== clean all built"
 	@rm -rf "$(OUT)"
+
+tags:
+	@echo "<== generating ctags"
+	@ctags --languages=Asm,c,c++ -R zircon src

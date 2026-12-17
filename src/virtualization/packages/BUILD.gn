@@ -22,6 +22,8 @@ group("packages") {
 
   deps = [
     "debian_guest",
+    "rooibok_aibox",
+    "rooibok_uos",
     "termina_guest",
     "zircon_guest",
   ]

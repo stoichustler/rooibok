@@ -1,0 +1,25 @@
+# UOS guest LK. VMM loads this into uos-reserved then the rooibok-uos FIT.
+# Window: 0x10000000..0x18000000 (128 MiB, pCPU 0-1).
+LK_BOOTLOADER := 1
+LK_FIRMWARE := rk
+WITH_SMP := 0
+KERNEL_LOAD_OFFSET := 0x10a00000
+# _end_of_ram is KERNEL_BASE+MEMSIZE with MEMBASE=0: UOS window end.
+MEMSIZE := 0x18000000
+VBOOT_AUTORUN := 1
+VBOOT_FIT_PART := rooibok-uos
+VBOOT_FIT_PHYS := 0x14000000
+
+GLOBAL_DEFINES += \
+    MEMORY_BASE_PHYS=0x10000000UL \
+    MEMORY_APERTURE_SIZE=0x08000000UL \
+    LKBOOT_KERNEL_PHYS=0x11000000UL \
+    LKBOOT_KERNEL_MAX=0x02800000UL \
+    LKBOOT_RAMDISK_PHYS=0x13800000UL \
+    LKBOOT_RAMDISK_MAX=0x00800000UL
+
+MODULES += \
+    app/vboot \
+    lib/version \
+
+include project/target/rk3588.mk

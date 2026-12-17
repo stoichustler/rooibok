@@ -1,3 +1,5 @@
 /out/
 /build/info/jiri_generated/
 __pycache__/
+/.ai-tasks/
+/tags

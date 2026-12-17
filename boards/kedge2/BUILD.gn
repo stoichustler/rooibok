@@ -1,0 +1,57 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/board_configuration.gni")
+import("//build/assembly/board_input_bundle.gni")
+import("//build/assembly/generated_partitions_config.gni")
+import("//build/info/info.gni")
+
+assert(current_toolchain == default_toolchain,
+       "The kedge2 board can only be defined in the default toolchain.")
+assert(current_cpu == "arm64",
+       "The kedge2 board can only be defined in an arm64 toolchain.")
+
+# Flash is rkdeveloptool (lk/boards/flash.sh), not ffx. Assembly still
+# needs a partitions config to emit the product bundle.
+generated_partitions_config("partitions") {
+  hw_revision = "kedge2"
+  zbi_r = "zircon_r"
+}
+
+board_input_bundle("main_bundle") {
+  kernel_cmdline = [
+    "kernel.memory-limit-mb=256",
+    # dash/linenoise disable tab completion and history when TERM is uart.
+    "TERM=xterm-256color",
+  ]
+  version = build_info_version
+}
+
+board_configuration("kedge2") {
+  partitions_config = ":partitions"
+  provided_features = [ "fuchsia::driver_framework_v2_support" ]
+  input_bundles = [ ":main_bundle" ]
+
+  hardware_info = {
+    name = "kedge2"
+    product_id = 1
+    vendor_id = 1
+    revision = 1
+  }
+
+  filesystems = {
+    fvm = {
+      slice_size = 8388608
+      blobfs = {
+        size_checker_maximum_bytes = 5216665600
+      }
+      sparse_output = {
+      }
+    }
+    fxfs = {
+      size_checker_maximum_bytes = 5216665600
+    }
+  }
+  version = build_info_version
+}

@@ -261,9 +261,11 @@
         },
         {
             protocol: [
+                "fuchsia.virtualization.AiboxGuestManager",
                 "fuchsia.virtualization.DebianGuestManager",
                 "fuchsia.virtualization.LinuxManager",
                 "fuchsia.virtualization.TerminaGuestManager",
+                "fuchsia.virtualization.UosGuestManager",
                 "fuchsia.virtualization.ZirconGuestManager",
             ],
             from: "#core",

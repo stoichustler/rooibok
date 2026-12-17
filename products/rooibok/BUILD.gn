@@ -9,8 +9,8 @@ assert(
     is_fuchsia,
     "Product definitions and assemblies should only be defined in the fuchsia toolchain")
 
-# Headless virt product: VMM, no camera/UI/audio/display/graphics/media/netstack.
-# Userspace networking is left for a later guest Wi-Fi stack.
+# Headless virt product: VMM in bootstrap, guest_manager in /core, Fxfs.
+# UOS and AIBox are Linux guests. Userspace networking is later.
 _platform = {
   build_type = "eng"
   feature_set_level = "standard"

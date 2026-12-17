@@ -5,43 +5,45 @@
  * license that can be found in the LICENSE file or at
  * https://opensource.org/licenses/MIT
  *
- * Rockchip payload source: GPT on eMMC. Slot names come from
- * LKBOOT_KERNEL_PART / LKBOOT_RAMDISK_PART (see platform/lkboot.h).
+ * Rockchip payload: GPT slot LKBOOT_KERNEL_PART (`rooibok`) is an external
+ * FIT (mkimage -E). Kernel and ramdisk come from that FIT; the board DTB
+ * stays the embedded one in lkboot.c.
  */
 #include "firmware.h"
 
+#include <libfdt.h>
 #include <lk/debug.h>
 #include <lk/err.h>
 #include <platform/lkboot.h>
 #include <platform/mmc.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-#define SECTOR_SIZE 512
-#define GPT_ENTRIES_LBA 2
-#define GPT_ENTRY_SIZE  128
-#define GPT_NAME_LEN    36
+#define SECTOR_SIZE         512
+#define GPT_ENTRIES_LBA     2
+#define GPT_ENTRY_SIZE      128
+#define GPT_NAME_LEN        36
+#define FIT_LBA_DEFAULT     0x8000u
+#define FIT_SECTORS_DEFAULT 0x40000u /* 128 MiB */
+#define FIT_HDR_MAX         0x10000u
 
-#define ARM64_IMAGE_MAGIC  0x644d5241u /* "ARM\x64" */
-#define ZBI_TYPE_CONTAINER 0x544f4f42u /* "BOOT" */
-
-/* Fallback if GPT has no named slots (same LBAs as parameter_gpt.txt). */
-#define KERNEL_LBA_DEFAULT  0x8000u
-#define KERNEL_SECTORS_DEFAULT  0x40000u /* 128 MiB */
-#define RAMDISK_LBA_DEFAULT 0x48000u
-#define RAMDISK_SECTORS_DEFAULT 0x8000u /* 16 MiB */
-
-struct gpt_slot {
-    uint32_t lba;
-    uint32_t sectors;
-    bool found;
+struct fit_blob {
+    const void *embedded;
+    uint32_t pos;
+    uint32_t size;
+    bool external;
 };
+
+static uint8_t fit_hdr[FIT_HDR_MAX] __ALIGNED(8);
 
 static struct {
     bool probed;
-    struct gpt_slot kernel;
-    struct gpt_slot ramdisk;
-} gpt;
+    uint32_t lba;
+    uint32_t sectors;
+    struct fit_blob kernel;
+    struct fit_blob ramdisk;
+} fit;
 
 static void utf16le_to_ascii(const uint16_t *src, char *dst, size_t dstlen) {
     size_t i;
@@ -56,32 +58,22 @@ static void utf16le_to_ascii(const uint16_t *src, char *dst, size_t dstlen) {
     dst[i] = 0;
 }
 
-static status_t gpt_probe(void) {
+static status_t gpt_find(const char *want, uint32_t *lba, uint32_t *sectors) {
     uint8_t entries[SECTOR_SIZE * 2];
     status_t err;
 
-    if (gpt.probed) {
-        return (gpt.kernel.found || gpt.ramdisk.found) ? NO_ERROR : ERR_NOT_FOUND;
-    }
-    gpt.probed = true;
-    gpt.kernel.lba = KERNEL_LBA_DEFAULT;
-    gpt.kernel.sectors = KERNEL_SECTORS_DEFAULT;
-    gpt.ramdisk.lba = RAMDISK_LBA_DEFAULT;
-    gpt.ramdisk.sectors = RAMDISK_SECTORS_DEFAULT;
+    *lba = FIT_LBA_DEFAULT;
+    *sectors = FIT_SECTORS_DEFAULT;
 
     err = rk_mmc_init();
     if (err != NO_ERROR) {
         dprintf(INFO, "lkboot: mmc init failed, using default LBAs\n");
-        gpt.kernel.found = true;
-        gpt.ramdisk.found = true;
         return NO_ERROR;
     }
 
     err = rk_mmc_read(GPT_ENTRIES_LBA, entries, 2);
     if (err != NO_ERROR) {
         dprintf(INFO, "lkboot: GPT read failed, using default LBAs\n");
-        gpt.kernel.found = true;
-        gpt.ramdisk.found = true;
         return NO_ERROR;
     }
 
@@ -97,26 +89,237 @@ static status_t gpt_probe(void) {
             continue;
         }
         dprintf(INFO, "lkboot: gpt %s lba 0x%x\n", name, (uint32_t)start);
-        if (strcmp(name, LKBOOT_KERNEL_PART) == 0) {
-            gpt.kernel.lba = (uint32_t)start;
-            gpt.kernel.sectors = (uint32_t)(end - start + 1);
-            gpt.kernel.found = true;
-        } else if (strcmp(name, LKBOOT_RAMDISK_PART) == 0) {
-            gpt.ramdisk.lba = (uint32_t)start;
-            gpt.ramdisk.sectors = (uint32_t)(end - start + 1);
-            gpt.ramdisk.found = true;
+        if (strcmp(name, want) == 0) {
+            *lba = (uint32_t)start;
+            *sectors = (uint32_t)(end - start + 1);
+            return NO_ERROR;
         }
     }
 
-    if (!gpt.kernel.found) {
-        gpt.kernel.found = true;
+    dprintf(INFO, "lkboot: GPT has no '%s', using LBA 0x%x\n", want, *lba);
+    return NO_ERROR;
+}
+
+static status_t part_read(uint64_t off, void *dst, size_t len) {
+    uint8_t sec[SECTOR_SIZE];
+    uint8_t *out = dst;
+    uint64_t part_bytes = (uint64_t)fit.sectors * SECTOR_SIZE;
+    status_t err;
+
+    if (!dst || len == 0) {
+        return ERR_INVALID_ARGS;
     }
+    if (fit.sectors == 0 || off >= part_bytes || len > part_bytes - off) {
+        return ERR_TOO_BIG;
+    }
+
+    while (len) {
+        uint32_t slba = fit.lba + (uint32_t)(off / SECTOR_SIZE);
+        uint32_t skip = (uint32_t)(off % SECTOR_SIZE);
+        size_t chunk;
+
+        if (skip != 0) {
+            chunk = SECTOR_SIZE - skip;
+            if (chunk > len) {
+                chunk = len;
+            }
+            err = rk_mmc_read(slba, sec, 1);
+            if (err != NO_ERROR) {
+                return err;
+            }
+            memcpy(out, sec + skip, chunk);
+        } else if (len >= SECTOR_SIZE) {
+            size_t nsec = len / SECTOR_SIZE;
+            err = rk_mmc_read(slba, out, nsec);
+            if (err != NO_ERROR) {
+                return err;
+            }
+            chunk = nsec * SECTOR_SIZE;
+        } else {
+            err = rk_mmc_read(slba, sec, 1);
+            if (err != NO_ERROR) {
+                return err;
+            }
+            memcpy(out, sec, len);
+            chunk = len;
+        }
+        out += chunk;
+        off += chunk;
+        len -= chunk;
+    }
+    return NO_ERROR;
+}
+
+static status_t fit_u32(const void *blob, int node, const char *name, uint32_t *out) {
+    int len = 0;
+    const fdt32_t *p = fdt_getprop(blob, node, name, &len);
+
+    if (!p || len < (int)sizeof(fdt32_t)) {
+        return ERR_NOT_FOUND;
+    }
+    *out = fdt32_to_cpu(*p);
+    return NO_ERROR;
+}
+
+static int fit_image_node(const void *blob, const char *name) {
+    int images = fdt_path_offset(blob, "/images");
+
+    if (images < 0) {
+        return images;
+    }
+    return fdt_subnode_offset(blob, images, name);
+}
+
+static status_t fit_image_blob(const void *blob, size_t fit_len, int node,
+                               struct fit_blob *out) {
+    int len = 0;
+    const void *data = fdt_getprop(blob, node, "data", &len);
+    uint32_t size, pos, off;
+
+    memset(out, 0, sizeof(*out));
+    if (data && len > 0) {
+        uintptr_t start = (uintptr_t)data;
+        uintptr_t end = start + (uintptr_t)len;
+        uintptr_t buf = (uintptr_t)blob;
+        uintptr_t buf_end = buf + fit_len;
+
+        if (start < buf || end > buf_end) {
+            return ERR_TOO_BIG;
+        }
+        out->embedded = data;
+        out->size = (uint32_t)len;
+        out->external = false;
+        return NO_ERROR;
+    }
+
+    if (fit_u32(blob, node, "data-size", &size) != NO_ERROR || size == 0) {
+        return ERR_NOT_FOUND;
+    }
+    /* mkimage -E writes data-offset from the 4-byte-aligned FDT end.
+     * data-position is the absolute offset from the start of the FIT. */
+    if (fit_u32(blob, node, "data-position", &pos) == NO_ERROR) {
+        out->pos = pos;
+    } else if (fit_u32(blob, node, "data-offset", &off) == NO_ERROR) {
+        pos = fdt_totalsize(blob);
+        pos = (pos + 3u) & ~3u;
+        out->pos = pos + off;
+    } else {
+        return ERR_NOT_FOUND;
+    }
+    out->size = size;
+    out->external = true;
+    return NO_ERROR;
+}
+
+static status_t conf_images(const void *blob, const char **kernel, const char **ramdisk) {
+    int confs, conf, len;
+    const char *def;
+
+    *kernel = NULL;
+    *ramdisk = NULL;
+
+    confs = fdt_path_offset(blob, "/configurations");
+    if (confs < 0) {
+        return ERR_NOT_FOUND;
+    }
+    def = fdt_getprop(blob, confs, "default", &len);
+    if (!def) {
+        return ERR_NOT_FOUND;
+    }
+    conf = fdt_subnode_offset(blob, confs, def);
+    if (conf < 0) {
+        return ERR_NOT_FOUND;
+    }
+    *kernel = fdt_getprop(blob, conf, "kernel", &len);
+    if (!*kernel) {
+        return ERR_NOT_FOUND;
+    }
+    *ramdisk = fdt_getprop(blob, conf, "ramdisk", &len);
+    return NO_ERROR;
+}
+
+static status_t load_fit(void) {
+    const char *kernel_name;
+    const char *ramdisk_name;
+    uint32_t totalsize;
+    size_t fit_len;
+    int node;
+    status_t err;
+
+    if (fit.probed) {
+        return fit.kernel.size ? NO_ERROR : ERR_NOT_FOUND;
+    }
+    fit.probed = true;
+
+    err = gpt_find(LKBOOT_KERNEL_PART, &fit.lba, &fit.sectors);
+    if (err != NO_ERROR) {
+        return err;
+    }
+
+    err = part_read(0, fit_hdr, SECTOR_SIZE);
+    if (err != NO_ERROR) {
+        dprintf(CRITICAL, "lkboot: FIT header read failed %d\n", err);
+        return err;
+    }
+    if (fdt_check_header(fit_hdr) != 0) {
+        dprintf(CRITICAL, "lkboot: '%s' is not a FIT\n", LKBOOT_KERNEL_PART);
+        return ERR_NOT_VALID;
+    }
+
+    totalsize = fdt_totalsize(fit_hdr);
+    if (totalsize < sizeof(struct fdt_header)) {
+        return ERR_NOT_VALID;
+    }
+    if (totalsize > FIT_HDR_MAX) {
+        totalsize = FIT_HDR_MAX;
+    }
+    if (totalsize > SECTOR_SIZE) {
+        err = part_read(0, fit_hdr, totalsize);
+        if (err != NO_ERROR) {
+            dprintf(CRITICAL, "lkboot: FIT FDT read failed %d\n", err);
+            return err;
+        }
+    }
+    fit_len = totalsize;
+
+    err = conf_images(fit_hdr, &kernel_name, &ramdisk_name);
+    if (err != NO_ERROR) {
+        dprintf(CRITICAL, "lkboot: FIT has no kernel image\n");
+        return err;
+    }
+
+    node = fit_image_node(fit_hdr, kernel_name);
+    if (node < 0 || fit_image_blob(fit_hdr, fit_len, node, &fit.kernel) != NO_ERROR) {
+        dprintf(CRITICAL, "lkboot: kernel image '%s' not found\n", kernel_name);
+        return ERR_NOT_FOUND;
+    }
+    if (ramdisk_name) {
+        node = fit_image_node(fit_hdr, ramdisk_name);
+        if (node < 0 ||
+            fit_image_blob(fit_hdr, fit_len, node, &fit.ramdisk) != NO_ERROR) {
+            dprintf(CRITICAL, "lkboot: ramdisk image '%s' not found\n", ramdisk_name);
+            return ERR_NOT_FOUND;
+        }
+    }
+
+    dprintf(ALWAYS, "lkboot: FIT %s kernel %u ramdisk %u\n",
+            LKBOOT_KERNEL_PART, fit.kernel.size, fit.ramdisk.size);
+    return NO_ERROR;
+}
+
+static status_t load_blob(const struct fit_blob *b, void *dst, size_t len) {
+    if (!b->size || b->size > len) {
+        return ERR_TOO_BIG;
+    }
+    if (b->external) {
+        return part_read(b->pos, dst, b->size);
+    }
+    memcpy(dst, b->embedded, b->size);
     return NO_ERROR;
 }
 
 extern char _start[];
 
-/* Kernel is loaded at LKBOOT_KERNEL_PHYS; LK sits at _start (0xa00000). */
 static size_t kernel_load_cap(size_t max) {
     uintptr_t lk = (uintptr_t)_start;
 
@@ -129,124 +332,48 @@ static size_t kernel_load_cap(size_t max) {
     return max;
 }
 
-/* boot-shim is padded to KERNEL_ALIGN; combo is shim + BOOTDATA container. */
-#define ARM64_IMAGE_PACKED  0x10000u
-
-static status_t peek_combo_size(const struct gpt_slot *slot, size_t max,
-                                uint64_t *out_size) {
-    uint8_t hdr[SECTOR_SIZE];
-    uint32_t bd_type;
-    uint32_t bd_len;
-    uint64_t image_size;
-    uint32_t lba = slot->lba + (ARM64_IMAGE_PACKED / SECTOR_SIZE);
+status_t firmware_kernel_size(size_t *out_size) {
+    size_t cap;
     status_t err;
 
-    err = rk_mmc_read(lba, hdr, 1);
+    if (!out_size) {
+        return ERR_NOT_FOUND;
+    }
+    err = load_fit();
     if (err != NO_ERROR) {
         return err;
     }
-    memcpy(&bd_type, hdr, sizeof(bd_type));
-    memcpy(&bd_len, hdr + 4, sizeof(bd_len));
-    if (bd_type != ZBI_TYPE_CONTAINER) {
-        *out_size = ARM64_IMAGE_PACKED;
-        return NO_ERROR;
-    }
-    image_size = (uint64_t)ARM64_IMAGE_PACKED + 32u + ((uint64_t)(bd_len + 7u) & ~7u);
-    if (image_size == 0 || image_size > max) {
+    cap = kernel_load_cap(LKBOOT_KERNEL_MAX);
+    if (fit.kernel.size == 0 || fit.kernel.size > cap) {
+        dprintf(CRITICAL, "lkboot: kernel size %u (max %zu)\n",
+                fit.kernel.size, cap);
         return ERR_TOO_BIG;
     }
-    *out_size = image_size;
+    *out_size = fit.kernel.size;
     return NO_ERROR;
 }
 
-static status_t peek_payload_size(const char *what, const struct gpt_slot *slot,
-                                  size_t max, size_t *out_size) {
-    uint8_t sec[SECTOR_SIZE];
-    uint32_t arm64_magic;
-    uint32_t zbi_type;
-    uint32_t zbi_len;
-    uint64_t image_size;
-    status_t err;
-
-    err = rk_mmc_read(slot->lba, sec, 1);
-    if (err != NO_ERROR) {
-        dprintf(CRITICAL, "lkboot: mmc read %s lba 0x%x failed %d\n",
-                what, slot->lba, err);
-        return err;
-    }
-
-    memcpy(&arm64_magic, sec + 0x38, sizeof(arm64_magic));
-    if (arm64_magic == ARM64_IMAGE_MAGIC) {
-        memcpy(&image_size, sec + 16, sizeof(image_size));
-        if (image_size == 0) {
-            err = peek_combo_size(slot, max, &image_size);
-            if (err != NO_ERROR) {
-                dprintf(CRITICAL, "lkboot: %s combo size failed %d (max %zu)\n",
-                        what, err, max);
-                return err;
-            }
-        }
-        if (image_size == 0 || image_size > max) {
-            return ERR_TOO_BIG;
-        }
-        *out_size = (size_t)image_size;
-        return NO_ERROR;
-    }
-
-    memcpy(&zbi_type, sec, sizeof(zbi_type));
-    memcpy(&zbi_len, sec + 4, sizeof(zbi_len));
-    if (zbi_type == ZBI_TYPE_CONTAINER) {
-        image_size = 32u + ((uint64_t)(zbi_len + 7u) & ~7u);
-        if (image_size < 32 || image_size > max) {
-            dprintf(CRITICAL, "lkboot: %s ZBI size %llu (max %zu)\n",
-                    what, (unsigned long long)image_size, max);
-            return ERR_TOO_BIG;
-        }
-        *out_size = (size_t)image_size;
-        return NO_ERROR;
-    }
-
-    return ERR_NOT_FOUND;
-}
-
-static status_t load_slot(const struct gpt_slot *slot, void *dst, size_t len) {
-    size_t sectors;
-
-    if (!dst || len == 0) {
-        return ERR_INVALID_ARGS;
-    }
-    sectors = (len + SECTOR_SIZE - 1) / SECTOR_SIZE;
-    if (slot->sectors && sectors > slot->sectors) {
-        sectors = slot->sectors;
-    }
-    return rk_mmc_read(slot->lba, dst, sectors);
-}
-
-status_t firmware_kernel_size(size_t *out_size) {
-    if (gpt_probe() != NO_ERROR || !out_size) {
-        return ERR_NOT_FOUND;
-    }
-    return peek_payload_size(LKBOOT_KERNEL_PART, &gpt.kernel,
-                             kernel_load_cap(LKBOOT_KERNEL_MAX), out_size);
-}
-
 status_t firmware_ramdisk_size(size_t *out_size) {
-    if (gpt_probe() != NO_ERROR || !out_size) {
+    if (!out_size || load_fit() != NO_ERROR) {
         return ERR_NOT_FOUND;
     }
-    return peek_payload_size(LKBOOT_RAMDISK_PART, &gpt.ramdisk, LKBOOT_RAMDISK_MAX, out_size);
+    if (fit.ramdisk.size == 0 || fit.ramdisk.size > LKBOOT_RAMDISK_MAX) {
+        return ERR_NOT_FOUND;
+    }
+    *out_size = fit.ramdisk.size;
+    return NO_ERROR;
 }
 
 status_t firmware_load_kernel(void *dst, size_t len) {
-    if (gpt_probe() != NO_ERROR) {
+    if (load_fit() != NO_ERROR) {
         return ERR_NOT_FOUND;
     }
-    return load_slot(&gpt.kernel, dst, len);
+    return load_blob(&fit.kernel, dst, len);
 }
 
 status_t firmware_load_ramdisk(void *dst, size_t len) {
-    if (gpt_probe() != NO_ERROR) {
+    if (load_fit() != NO_ERROR || fit.ramdisk.size == 0) {
         return ERR_NOT_FOUND;
     }
-    return load_slot(&gpt.ramdisk, dst, len);
+    return load_blob(&fit.ramdisk, dst, len);
 }

@@ -148,9 +148,11 @@
             // Virtualization is not present in all configurations.
             // See: https://fxbug.dev/42054333
             protocol: [
+                "fuchsia.virtualization.AiboxGuestManager",
                 "fuchsia.virtualization.DebianGuestManager",
                 "fuchsia.virtualization.LinuxManager",
                 "fuchsia.virtualization.TerminaGuestManager",
+                "fuchsia.virtualization.UosGuestManager",
                 "fuchsia.virtualization.ZirconGuestManager",
             ],
             availability: "optional",
