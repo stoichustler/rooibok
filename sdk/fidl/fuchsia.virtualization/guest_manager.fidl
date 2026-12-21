@@ -142,13 +142,3 @@ closed protocol DebianGuestManager {
 closed protocol TerminaGuestManager {
     compose GuestManager;
 };
-
-@discoverable
-closed protocol UosGuestManager {
-    compose GuestManager;
-};
-
-@discoverable
-closed protocol AiboxGuestManager {
-    compose GuestManager;
-};

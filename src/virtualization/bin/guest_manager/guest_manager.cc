@@ -42,12 +42,15 @@ using ::fuchsia::virtualization::GuestManagerError;
 using ::fuchsia::virtualization::GuestStatus;
 
 GuestManager::GuestManager(async_dispatcher_t* dispatcher, sys::ComponentContext* context,
-                           std::string config_pkg_dir_path, std::string config_path)
+                           std::string config_pkg_dir_path, std::string config_path,
+                           std::string protocol_name, std::string lifecycle_path)
     : dispatcher_(dispatcher),
       context_(context),
       config_pkg_dir_path_(std::move(config_pkg_dir_path)),
-      config_path_(std::move(config_path)) {
-  context_->outgoing()->AddPublicService(manager_bindings_.GetHandler(this));
+      config_path_(std::move(config_path)),
+      lifecycle_path_(std::move(lifecycle_path)) {
+  context_->outgoing()->AddPublicService(manager_bindings_.GetHandler(this),
+                                         std::move(protocol_name));
 }
 
 fit::result<GuestManagerError, GuestConfig> GuestManager::GetDefaultGuestConfig() {
@@ -92,7 +95,11 @@ void GuestManager::Launch(GuestConfig user_config,
     // guest manager closes the channel to destroy the VMM component. As the VMM component will
     // never intentionally close the channel, this channel closing means that the component has
     // terminated unexpectedly.
-    context_->svc()->Connect(lifecycle_.NewRequest());
+    if (lifecycle_path_.empty()) {
+      context_->svc()->Connect(lifecycle_.NewRequest());
+    } else {
+      context_->svc()->Connect(lifecycle_.NewRequest(), lifecycle_path_);
+    }
     lifecycle_.set_error_handler([this](zx_status_t) {
       state_ = GuestStatus::VMM_UNEXPECTED_TERMINATION;
       OnGuestStopped();
@@ -144,6 +151,8 @@ void GuestManager::Launch(GuestConfig user_config,
   last_error_ = std::nullopt;
   SnapshotConfig(merged_cfg);
   bool balloon_enabled = merged_cfg.has_virtio_balloon();
+  FX_LOGS(INFO) << "GuestManager launching vmm Create memory=" << merged_cfg.guest_memory()
+                << " cpus=" << static_cast<int>(merged_cfg.cpus());
   lifecycle_->Create(std::move(merged_cfg), [this, callback = std::move(callback), balloon_enabled](
                                                 GuestLifecycle_Create_Result result) mutable {
     this->HandleCreateResult(std::move(result), balloon_enabled, std::move(callback));
@@ -154,6 +163,7 @@ void GuestManager::Launch(GuestConfig user_config,
 void GuestManager::HandleCreateResult(GuestLifecycle_Create_Result result, bool balloon_enabled,
                                       LaunchCallback callback) {
   if (result.is_err()) {
+    FX_LOGS(ERROR) << "VMM Create failed: " << static_cast<uint32_t>(result.err());
     HandleGuestStopped(fit::error(result.err()));
     callback(fpromise::error(GuestManagerError::START_FAILURE));
   } else {

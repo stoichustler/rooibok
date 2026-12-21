@@ -25,18 +25,41 @@ board_input_bundle("main_bundle") {
     # dash/linenoise disable tab completion and history when TERM is uart.
     "TERM=xterm-256color",
   ]
+  drivers = [
+    {
+      package_target = "//src/devices/board/drivers/kedge2:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/kedge2.cm" ]
+    },
+    {
+      package_target = "//src/devices/clock/drivers/rk-clk:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/rk-clk.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/rk-sdmmc:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/rk-sdmmc.cm" ]
+    },
+  ]
+  configuration = {
+    thread_roles = [ "kedge2.profiles" ]
+  }
   version = build_info_version
 }
 
 board_configuration("kedge2") {
   partitions_config = ":partitions"
-  provided_features = [ "fuchsia::driver_framework_v2_support" ]
+  provided_features = [
+    "fuchsia::driver_framework_v2_support",
+    "fuchsia::sdhci",
+  ]
   input_bundles = [ ":main_bundle" ]
 
   hardware_info = {
     name = "kedge2"
-    product_id = 1
-    vendor_id = 1
+    product_id = 4
+    vendor_id = 4
     revision = 1
   }
 
@@ -52,6 +75,22 @@ board_configuration("kedge2") {
     fxfs = {
       size_checker_maximum_bytes = 5216665600
     }
+    block_devices = [
+      {
+        device = "rooibok-uos"
+        from = {
+          label = "rooibok-uos"
+          parent = "gpt"
+        }
+      },
+      {
+        device = "rooibok-aibox"
+        from = {
+          label = "rooibok-aibox"
+          parent = "gpt"
+        }
+      },
+    ]
   }
   version = build_info_version
 }

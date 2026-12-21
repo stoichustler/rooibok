@@ -1,0 +1,51 @@
+[
+    {
+        "node": "pdev",
+        "tests": [
+            {
+                "name": "Match kedge2 pdev",
+                "expected": "match",
+                "device": {
+                    "fuchsia.BIND_PROTOCOL": "fuchsia.platform.BIND_PROTOCOL.DEVICE",
+                    "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_VID.KHADAS",
+                    "fuchsia.BIND_PLATFORM_DEV_PID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_PID.KEDGE2",
+                    "fuchsia.BIND_PLATFORM_DEV_DID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_DID.RK_SDHCI"
+                }
+            },
+            {
+                "name": "Wrong DID",
+                "expected": "abort",
+                "device": {
+                    "fuchsia.BIND_PROTOCOL": "fuchsia.platform.BIND_PROTOCOL.DEVICE",
+                    "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_VID.KHADAS",
+                    "fuchsia.BIND_PLATFORM_DEV_PID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_PID.KEDGE2",
+                    "fuchsia.BIND_PLATFORM_DEV_DID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_DID.VIM_DISPLAY"
+                }
+            }
+        ]
+    },
+    {
+        "node": "clock-init",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.BIND_INIT_STEP": "fuchsia.clock.BIND_INIT_STEP.CLOCK"
+                }
+            }
+        ]
+    },
+    {
+        "node": "cclk",
+        "tests": [
+            {
+                "name": "Match",
+                "expected": "match",
+                "device": {
+                    "fuchsia.hardware.clock.Service": "fuchsia.hardware.clock.Service.ZirconTransport"
+                }
+            }
+        ]
+    }
+]

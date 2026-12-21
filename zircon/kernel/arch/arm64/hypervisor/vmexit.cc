@@ -127,7 +127,31 @@ zx::result<> handle_smc_instruction(uint32_t iss, GuestState* guest_state,
     case PSCI64_SYSTEM_RESET:
       // See ARM PSCI Platform Design Document, Section 5.11.
       return zx::error(ZX_ERR_CANCELED);
+#ifdef __ROOIBOK__
+    case PSCI64_MIGRATE_INFO_TYPE:
+      // Uniprocessor Trusted OS not present (PSCI 1.1 §5.8).
+      guest_state->x[0] = 2;
+      return zx::ok();
+    case 0x82000010: {
+      // Rooibok SiP: guest wrote the vmlog ring. Post to VMM to dump.
+      memset(packet, 0, sizeof(*packet));
+      packet->type = ZX_PKT_TYPE_GUEST_VCPU;
+      packet->guest_vcpu.type = ZX_PKT_GUEST_VCPU_STARTUP;
+      packet->guest_vcpu.startup.id = ~0ull;
+      packet->guest_vcpu.startup.entry = guest_state->x[1];
+      guest_state->x[0] = 0;
+      return zx::error(ZX_ERR_NEXT);
+    }
+#endif
     default:
+#ifdef __ROOIBOK__
+      // ARM DEN 0028: bits[29:24]==0x02 is SiP, not PSCI (0x04). Linux
+      // rockchip_sip uses 0x82000009 SIP_SHARE_MEM; there is no ATF here.
+      if (((guest_state->x[0] >> 24) & 0x3f) == 0x02) {
+        guest_state->x[0] = PSCI_NOT_SUPPORTED;
+        return zx::ok();
+      }
+#endif
       dprintf(CRITICAL, "hypervisor: Unhandled guest SMC PSCI instruction %#lx\n",
               guest_state->x[0]);
       guest_state->x[0] = PSCI_NOT_SUPPORTED;
@@ -150,9 +174,16 @@ void clean_invalidate_cache(zx_paddr_t table, size_t index_shift) {
       // Only flush pages that are mapped as normal memory and thus cacheable.
       const pte_t attr = pte[i] & MMU_S2_PTE_ATTR_ATTR_INDEX_MASK;
       if (attr == MMU_S2_PTE_ATTR_NORMAL_MEMORY) {
-        zx_vaddr_t vaddr = reinterpret_cast<zx_vaddr_t>(paddr_to_physmap(paddr));
-        LTRACEF("vaddr %#lx, size %#lx, pte %#lx\n", vaddr, 1lu << index_shift, pte[i]);
-        arch_clean_invalidate_cache_range(vaddr, 1lu << index_shift);
+#ifdef __ROOIBOK__
+        // Reserved guest DRAM is not in the physmap (host PMM never owned it).
+        if (is_physmap_phys_addr(paddr)) {
+#endif
+          zx_vaddr_t vaddr = reinterpret_cast<zx_vaddr_t>(paddr_to_physmap(paddr));
+          LTRACEF("vaddr %#lx, size %#lx, pte %#lx\n", vaddr, 1lu << index_shift, pte[i]);
+          arch_clean_invalidate_cache_range(vaddr, 1lu << index_shift);
+#ifdef __ROOIBOK__
+        }
+#endif
       } else {
         LTRACEF("skipping flushing paddr %#lx due to being uncached, pte %#lx\n", paddr, pte[i]);
       }
@@ -166,9 +197,30 @@ void clean_invalidate_cache(zx_paddr_t table, size_t index_shift) {
   arch::InvalidateGlobalInstructionCache();
 }
 
+#ifdef __ROOIBOK__
+static zx::result<> handle_sgi(const SgiRegister& sgi, GuestState* guest_state, Vcpu* vcpu) {
+  uint64_t mask = sgi.all_but_local ? ~(1ul << vcpu->id()) : sgi.target_list;
+  for (uint8_t id = 0; id < kMaxGuestVcpus; ++id) {
+    if ((mask & (1ul << id)) == 0) {
+      continue;
+    }
+    Vcpu* target = vcpu->guest().GetVcpuFromId(id);
+    if (target != nullptr) {
+      target->Interrupt(sgi.int_id);
+    }
+  }
+  next_pc(guest_state);
+  return zx::ok();
+}
+#endif
+
 zx::result<> handle_system_instruction(uint32_t iss, uint64_t& hcr, GuestState* guest_state,
                                        hypervisor::GuestPhysicalAspace* gpa,
+#ifdef __ROOIBOK__
+                                       Vcpu* vcpu) {
+#else
                                        zx_port_packet_t* packet) {
+#endif
   const SystemInstruction si(iss);
   const uint64_t reg = guest_state->x[si.xt];
 
@@ -190,6 +242,15 @@ zx::result<> handle_system_instruction(uint32_t iss, uint64_t& hcr, GuestState* 
       // since the guest will seamlessly transition to its caching setup.
       bool mmu_enabled = (sctlr_el1 & SCTLR_ELX_M) != 0;
       bool dcaches_enabled = (sctlr_el1 & SCTLR_ELX_C) != 0;
+#ifdef __ROOIBOK__
+      // HCR.DC forces SCTLR.M=0. Drop DC as soon as the guest sets M (nebula).
+      if (mmu_enabled) {
+        hcr &= ~HCR_EL2_DC;
+        if (dcaches_enabled) {
+          hcr &= ~HCR_EL2_TVM;
+        }
+      }
+#else
       if (mmu_enabled && dcaches_enabled) {
         // Also stop trapping MMU register accesses to improve performance.
         //
@@ -197,6 +258,7 @@ zx::result<> handle_system_instruction(uint32_t iss, uint64_t& hcr, GuestState* 
         // operation.
         hcr &= ~(HCR_EL2_TVM | HCR_EL2_DC);
       }
+#endif
 
       LTRACEF("guest sctlr_el1: %#x\n", sctlr_el1);
       LTRACEF("guest hcr_el2: %#lx\n", hcr);
@@ -230,7 +292,9 @@ zx::result<> handle_system_instruction(uint32_t iss, uint64_t& hcr, GuestState* 
       if (sgi.aff3 != 0 || sgi.aff2 != 0 || sgi.aff1 != 0 || sgi.rs != 0) {
         return zx::error(ZX_ERR_NOT_SUPPORTED);
       }
-
+#ifdef __ROOIBOK__
+      return handle_sgi(sgi, guest_state, vcpu);
+#else
       memset(packet, 0, sizeof(*packet));
       packet->type = ZX_PKT_TYPE_GUEST_VCPU;
       packet->guest_vcpu.type = ZX_PKT_GUEST_VCPU_INTERRUPT;
@@ -243,6 +307,7 @@ zx::result<> handle_system_instruction(uint32_t iss, uint64_t& hcr, GuestState* 
       packet->guest_vcpu.interrupt.vector = sgi.int_id;
       next_pc(guest_state);
       return zx::error(ZX_ERR_NEXT);
+#endif
     }
     case SystemRegister::DC_ISW:
     case SystemRegister::DC_CISW:
@@ -346,7 +411,17 @@ zx::result<> handle_data_abort(uint32_t iss, GuestState* guest_state,
   if (trap.status_value() == ZX_ERR_NOT_FOUND) {
     auto result = gpa->PageFault(guest_paddr);
     if (result.is_error()) {
+#ifdef __ROOIBOK__
+      // Unmapped SoC MMIO: RAZ/WI so Linux can probe. Do not kill the VM.
+      next_pc(guest_state);
+      const DataAbort data_abort(iss);
+      if (data_abort.valid && data_abort.read) {
+        guest_state->x[data_abort.xt] = 0;
+      }
+      return zx::ok();
+#else
       dprintf(CRITICAL, "hypervisor: Unhandled guest data abort %#lx\n", guest_paddr);
+#endif
     }
     return result;
   }
@@ -488,7 +563,11 @@ void timer_maybe_interrupt(GuestState* guest_state, GichState* gich_state) {
 
 zx::result<> vmexit_handler(uint64_t* hcr, GuestState* guest_state, GichState* gich_state,
                             hypervisor::GuestPhysicalAspace* gpa, hypervisor::TrapMap* traps,
+#ifdef __ROOIBOK__
+                            zx_port_packet_t* packet, Vcpu* vcpu) {
+#else
                             zx_port_packet_t* packet) {
+#endif
   LTRACEF("guest esr_el1: %#x\n", guest_state->system_state.esr_el1);
   LTRACEF("guest esr_el2: %#x\n", guest_state->esr_el2);
   LTRACEF("guest elr_el2: %#lx\n", guest_state->system_state.elr_el2);
@@ -512,7 +591,11 @@ zx::result<> vmexit_handler(uint64_t* hcr, GuestState* guest_state, GichState* g
       LTRACEF("handling system instruction\n");
       GUEST_STATS_INC(system_instructions);
       ktrace_vcpu_exit(VCPU_SYSTEM_INSTRUCTION, guest_state->system_state.elr_el2);
+#ifdef __ROOIBOK__
+      result = handle_system_instruction(syndrome.iss, *hcr, guest_state, gpa, vcpu);
+#else
       result = handle_system_instruction(syndrome.iss, *hcr, guest_state, gpa, packet);
+#endif
       break;
     case ExceptionClass::INSTRUCTION_ABORT:
       LTRACEF("handling instruction abort at %#lx\n", guest_state->hpfar_el2);

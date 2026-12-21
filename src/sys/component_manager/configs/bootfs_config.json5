@@ -97,6 +97,7 @@
     security_policy: {
         job_policy: {
             main_process_critical: [
+                "/bootstrap/archivist",
                 "/bootstrap/devfs",
                 "/bootstrap/driver_manager",
                 "/bootstrap/power_manager",

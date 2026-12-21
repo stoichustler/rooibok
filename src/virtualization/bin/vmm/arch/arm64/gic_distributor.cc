@@ -60,6 +60,9 @@ static_assert(kGicv3RedistributorStride >= kGicv3RedistributorSize + kGicv3Redis
 enum class GicdRegister : uint64_t {
     CTL           = 0x000,
     TYPE          = 0x004,
+#ifdef __ROOIBOK__
+    IIDR          = 0x008,
+#endif
     IGROUP0       = 0x080,
     IGROUP31      = 0x0FC,
     ISENABLE0     = 0x100,
@@ -115,6 +118,9 @@ enum class GicrRegister : uint64_t {
     IPRIORITY63   = 0x104fc,
     ICFG0         = 0x10c00,
     ICFG1         = 0x10c04,
+#ifdef __ROOIBOK__
+    IGRPMOD0      = 0x10d00,
+#endif
 };
 
 // Target CPU for the software-generated interrupt.
@@ -183,7 +189,7 @@ static uint32_t pidr2_arch_rev(uint32_t revision) { return set_bits(revision, 7,
 
 GicDistributor::GicDistributor(Guest* guest) : guest_(guest) {}
 
-zx_status_t GicDistributor::Init(uint8_t num_cpus) {
+zx_status_t GicDistributor::Init(uint8_t num_cpus, uint64_t gicd_paddr, uint64_t gicr_paddr) {
   fuchsia::sysinfo::InterruptControllerInfoPtr info;
   zx_status_t status = get_interrupt_controller_info(&info);
   if (status != ZX_OK) {
@@ -197,6 +203,17 @@ zx_status_t GicDistributor::Init(uint8_t num_cpus) {
   }
   type_ = info->type;
 
+  if (gicd_paddr == 0) {
+    gicd_paddr = (type_ == fuchsia::sysinfo::InterruptControllerType::GIC_V2)
+                     ? kGicv2DistributorPhysBase
+                     : kGicv3DistributorPhysBase;
+  }
+  if (gicr_paddr == 0) {
+    gicr_paddr = kGicv3RedistributorPhysBase;
+  }
+  gicd_paddr_ = gicd_paddr;
+  gicr_paddr_ = gicr_paddr;
+
   // Initialize CPU masks, and let the guest update them.
   memset(cpu_masks_, bit_mask<uint8_t>(num_cpus), sizeof(cpu_masks_));
 
@@ -208,13 +225,11 @@ zx_status_t GicDistributor::Init(uint8_t num_cpus) {
 
   // Map the GICv2 distributor.
   if (type_ == fuchsia::sysinfo::InterruptControllerType::GIC_V2) {
-    return guest_->CreateMapping(TrapType::MMIO_SYNC, kGicv2DistributorPhysBase,
-                                 kGicv2DistributorSize, 0, this);
+    return guest_->CreateMapping(TrapType::MMIO_SYNC, gicd_paddr_, kGicv2DistributorSize, 0, this);
   }
 
   // Map the GICv3 distributor.
-  status = guest_->CreateMapping(TrapType::MMIO_SYNC, kGicv3DistributorPhysBase,
-                                 kGicv3DistributorSize, 0, this);
+  status = guest_->CreateMapping(TrapType::MMIO_SYNC, gicd_paddr_, kGicv3DistributorSize, 0, this);
   if (status != ZX_OK) {
     return status;
   }
@@ -223,7 +238,7 @@ zx_status_t GicDistributor::Init(uint8_t num_cpus) {
   // they are contiguous. See GIC v3.0/v4.0 Architecture Spec 8.10.
   for (uint8_t id = 0; id != num_cpus; id++) {
     status = guest_->CreateMapping(
-        TrapType::MMIO_SYNC, kGicv3RedistributorPhysBase + (id * kGicv3RedistributorStride),
+        TrapType::MMIO_SYNC, gicr_paddr_ + (id * kGicv3RedistributorStride),
         kGicv3RedistributorSize + kGicv3RedistributorSgiSize, 0, &redistributors_[id]);
     if (status != ZX_OK) {
       return status;
@@ -275,6 +290,12 @@ zx_status_t GicDistributor::Read(uint64_t addr, IoValue* value) {
       value->u32 = typer(kNumInterrupts, static_cast<uint8_t>(redistributors_.size()), type_);
       return ZX_OK;
     }
+#ifdef __ROOIBOK__
+    case GicdRegister::IIDR:
+      // GICD_IIDR. Linux gic-v3 reads this; RAZ is enough.
+      value->u32 = 0;
+      return ZX_OK;
+#endif
     case GicdRegister::ICFG0:
       // SGIs are RAO/WI.
       value->u32 = UINT32_MAX;
@@ -370,9 +391,22 @@ zx_status_t GicDistributor::Read(uint64_t addr, IoValue* value) {
       value->u32 = is_active_[index];
       return ZX_OK;
     }
+#ifdef __ROOIBOK__
+    case GicdRegister::IGROUP0... GicdRegister::IGROUP31:
+    case GicdRegister::IGRPMOD0... GicdRegister::IGRPMOD31:
+    case GicdRegister::IPRIORITY0... GicdRegister::IPRIORITY63:
+      value->u32 = 0;
+      return ZX_OK;
+#endif
     default:
+#ifdef __ROOIBOK__
+      value->u32 = 0;
+      value->u64 = 0;
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled GIC distributor address read 0x" << std::hex << addr;
       return ZX_ERR_NOT_SUPPORTED;
+#endif
   }
 }
 
@@ -497,14 +531,22 @@ zx_status_t GicDistributor::Write(uint64_t addr, const IoValue& value) {
     case GicdRegister::IGRPMOD0... GicdRegister::IGRPMOD31:
       return ZX_OK;
     default:
+#ifdef __ROOIBOK__
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled GIC distributor address write 0x" << std::hex << addr;
       return ZX_ERR_NOT_SUPPORTED;
+#endif
   }
 }
 
 zx_status_t GicDistributor::ConfigureZbi(cpp20::span<std::byte> zbi) const {
+  const uint64_t gicd =
+      gicd_paddr_ != 0 ? gicd_paddr_ : kGicv3DistributorPhysBase;
+  const uint64_t gicr =
+      gicr_paddr_ != 0 ? gicr_paddr_ : kGicv3RedistributorPhysBase;
   const zbi_dcfg_arm_gic_v2_driver_t gic_v2 = {
-      .mmio_phys = kGicv2DistributorPhysBase,
+      .mmio_phys = gicd_paddr_ != 0 ? gicd_paddr_ : kGicv2DistributorPhysBase,
       .gicd_offset = 0x0000,
       .gicc_offset = kGicv2DistributorSize,
       .ipi_base = 12,
@@ -513,9 +555,9 @@ zx_status_t GicDistributor::ConfigureZbi(cpp20::span<std::byte> zbi) const {
   };
 
   const zbi_dcfg_arm_gic_v3_driver_t gic_v3 = {
-      .mmio_phys = kGicv3DistributorPhysBase,
+      .mmio_phys = gicd,
       .gicd_offset = 0x00000,
-      .gicr_offset = kGicv3RedistributorSize,
+      .gicr_offset = gicr - gicd,
       .gicr_stride = kGicv3RedistributorStride,
       .ipi_base = 12,
       .optional = true,
@@ -546,13 +588,17 @@ zx_status_t GicDistributor::ConfigureDtb(void* dtb) const {
   const char* compatible;
   uint64_t reg_prop[4];
 
+  const uint64_t gicd =
+      gicd_paddr_ != 0 ? gicd_paddr_ : kGicv3DistributorPhysBase;
+  const uint64_t gicr =
+      gicr_paddr_ != 0 ? gicr_paddr_ : kGicv3RedistributorPhysBase;
   if (type_ == fuchsia::sysinfo::InterruptControllerType::GIC_V2) {
     compatible = "arm,gic-400";
     // GICD memory map
-    reg_prop[0] = kGicv2DistributorPhysBase;
+    reg_prop[0] = gicd_paddr_ != 0 ? gicd_paddr_ : kGicv2DistributorPhysBase;
     reg_prop[1] = kGicv2DistributorSize;
     // GICC memory map
-    reg_prop[2] = kGicv2DistributorPhysBase + kGicv2DistributorSize;
+    reg_prop[2] = reg_prop[0] + kGicv2DistributorSize;
     reg_prop[3] = 0x2000;
   } else {
     // Set V3 only properties
@@ -564,10 +610,10 @@ zx_status_t GicDistributor::ConfigureDtb(void* dtb) const {
 
     compatible = "arm,gic-v3";
     // GICD memory map
-    reg_prop[0] = kGicv3DistributorPhysBase;
+    reg_prop[0] = gicd;
     reg_prop[1] = kGicv3DistributorSize;
     // GICR memory map
-    reg_prop[2] = kGicv3RedistributorPhysBase;
+    reg_prop[2] = gicr;
     std::lock_guard<std::mutex> lock(mutex_);
     reg_prop[3] = kGicv3RedistributorStride * redistributors_.size();
   }
@@ -606,6 +652,11 @@ zx_status_t GicRedistributor::Read(uint64_t addr, IoValue* value) {
     case GicrRegister::WAKE:
     case GicrRegister::ICFG0:
     case GicrRegister::ICFG1:
+#ifdef __ROOIBOK__
+    case GicrRegister::IGROUP0:
+    case GicrRegister::IGRPMOD0:
+    case GicrRegister::IPRIORITY0... GicrRegister::IPRIORITY63:
+#endif
       value->u32 = 0;
       return ZX_OK;
     case GicrRegister::TYPE:
@@ -620,8 +671,14 @@ zx_status_t GicRedistributor::Read(uint64_t addr, IoValue* value) {
       value->u32 = pidr2_arch_rev(kGicv3Revision);
       return ZX_OK;
     default:
+#ifdef __ROOIBOK__
+      value->u32 = 0;
+      value->u64 = 0;
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled GIC redistributor address read 0x" << std::hex << addr;
       return ZX_ERR_NOT_SUPPORTED;
+#endif
   }
   return ZX_OK;
 }
@@ -648,14 +705,21 @@ zx_status_t GicRedistributor::Write(uint64_t addr, const IoValue& value) {
       return ZX_OK;
     case GicrRegister::WAKE:
     case GicrRegister::IGROUP0:
+#ifdef __ROOIBOK__
+    case GicrRegister::IGRPMOD0:
+#endif
     case GicrRegister::ICPEND0:
     case GicrRegister::IPRIORITY0... GicrRegister::IPRIORITY63:
     case GicrRegister::ICFG0:
     case GicrRegister::ICFG1:
       return ZX_OK;
     default:
+#ifdef __ROOIBOK__
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled GIC redistributor address write 0x" << std::hex << addr;
       return ZX_ERR_NOT_SUPPORTED;
+#endif
   }
 }
 

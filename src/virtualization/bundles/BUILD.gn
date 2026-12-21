@@ -6,17 +6,15 @@ group("all_guests") {
   testonly = true
   deps = [
     ":aibox",
-    ":debian",
     ":termina",
     ":uos",
-    ":zircon",
   ]
 }
 
 group("uos") {
   deps = [
     "//src/virtualization/bin/guest",
-    "//src/virtualization/bin/guest_manager:uos_guest_manager",
+    "//src/virtualization/bin/guest_manager:rooibok_vmm",
     "//src/virtualization/packages/rooibok_uos:uos_guest",
   ]
 }
@@ -24,7 +22,7 @@ group("uos") {
 group("aibox") {
   deps = [
     "//src/virtualization/bin/guest",
-    "//src/virtualization/bin/guest_manager:aibox_guest_manager",
+    "//src/virtualization/bin/guest_manager:rooibok_vmm",
     "//src/virtualization/packages/rooibok_aibox:aibox_guest",
   ]
 }
@@ -33,7 +31,7 @@ group("uos_core_shards") {
   metadata = {
     core_shard_files = [
       rebase_path(
-          "//src/virtualization/bin/guest_manager/meta/uos_guest_manager.core_shard.cml",
+          "//src/virtualization/bin/guest_manager/meta/rooibok_vmm.core_shard.cml",
           root_build_dir),
     ]
   }
@@ -43,7 +41,7 @@ group("aibox_core_shards") {
   metadata = {
     core_shard_files = [
       rebase_path(
-          "//src/virtualization/bin/guest_manager/meta/aibox_guest_manager.core_shard.cml",
+          "//src/virtualization/bin/guest_manager/meta/rooibok_vmm.core_shard.cml",
           root_build_dir),
     ]
   }
@@ -62,7 +60,6 @@ group("debian") {
   testonly = true
   deps = [
     "//src/virtualization/bin/guest",
-    "//src/virtualization/bin/guest_manager:debian_guest_manager",
     "//src/virtualization/packages/debian_guest",
   ]
 }
@@ -71,7 +68,6 @@ group("zircon") {
   testonly = true
   deps = [
     "//src/virtualization/bin/guest",
-    "//src/virtualization/bin/guest_manager:zircon_guest_manager",
     "//src/virtualization/packages/zircon_guest",
   ]
 }

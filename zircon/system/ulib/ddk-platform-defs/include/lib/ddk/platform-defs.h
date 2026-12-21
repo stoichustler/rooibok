@@ -113,8 +113,11 @@
 #define PDEV_PID_VIM2               0x02
 #define PDEV_PID_VIM2_MACHINA       0X3EA
 #define PDEV_PID_VIM3               0x03
+#define PDEV_PID_KEDGE2             0x04
 #define PDEV_DID_VIM3_MCU           0x05
 #define PDEV_DID_VIM2_THERMAL       0x06
+#define PDEV_DID_RK_SDHCI           0x10
+#define PDEV_DID_RK_CLK             0x11
 
 #define PDEV_DID_VIM_DISPLAY        0x01
 

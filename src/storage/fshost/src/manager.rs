@@ -7,30 +7,11 @@ use crate::environment::Environment;
 use crate::matcher::Matcher;
 use crate::{matcher, service};
 use anyhow::{Error, format_err};
-use fs_management::format::DiskFormat;
 use futures::StreamExt;
 use futures::channel::mpsc;
 use futures::lock::Mutex;
 use std::collections::HashSet;
 use std::sync::Arc;
-
-fn size_as_string(bytes: u64) -> String {
-    const GIB: u64 = 1024 * 1024 * 1024;
-    const MIB: u64 = 1024 * 1024;
-    const KIB: u64 = 1024;
-    if bytes >= GIB {
-        let gibibytes = bytes / GIB;
-        format!("{gibibytes}G")
-    } else if bytes >= MIB {
-        let mebibytes = bytes / MIB;
-        format!("{mebibytes}M")
-    } else if bytes >= KIB {
-        let kibibytes = bytes / KIB;
-        format!("{kibibytes}K")
-    } else {
-        format!("{bytes}B")
-    }
-}
 
 pub struct Manager {
     matcher: matcher::Matchers,
@@ -69,7 +50,7 @@ impl Manager {
             let name = format!("{:03}", block_index);
             block_index += 1;
             // Wait for the next device to come in, or the shutdown signal to arrive.
-            let mut device = futures::select! {
+            let device = futures::select! {
                 responder = shutdown_rx.next() => {
                     let responder = responder
                         .ok_or_else(|| format_err!("shutdown signal stream ended unexpectedly"))?;
@@ -97,27 +78,6 @@ impl Manager {
             }
 
             let mut environment = self.environment.lock().await;
-            let content_format = device.content_format().await.unwrap_or(DiskFormat::Unknown);
-            let label = device.partition_label().await.ok().map(|s| s.to_string());
-            let type_guid =
-                device.partition_type().await.ok().map(|guid| uuid::Uuid::from_bytes(guid.clone()));
-            let size = device
-                .get_block_info()
-                .await
-                .ok()
-                .map(|info| size_as_string(info.block_count * info.block_size as u64))
-                .unwrap_or_else(|| "?".to_string());
-            log::info!(
-                source:% = device.source(),
-                path:% = device.path(),
-                content_format:?,
-                label:?,
-                type_guid:?,
-                size:%;
-                "Matching device"
-            );
-            // Publish devices we find as needed.
-            // If we get an error from this just log a warning and continue.
             if let Err(error) = environment.publish_device_to_debug_block(device.as_ref(), &name) {
                 log::warn!(error:?; "Failed to publish block device");
             }

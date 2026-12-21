@@ -1,4 +1,5 @@
 //src/devices/clock/drivers/amlogic-clk:amlogic-clk-driver
+//src/devices/clock/drivers/rk-clk:rk-clk-driver
 //src/devices/clock/drivers/vim3-clk:bazel_package.bazel_build
 //src/devices/usb/drivers/aml-usb-phy:aml-usb-phy-driver
 //src/devices/usb/drivers/aml-usb-phy:bazel_package.bazel_build

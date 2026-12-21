@@ -636,23 +636,11 @@
             source_availability: "unknown",
         },
         {
-            protocol: [ "fuchsia.virtualization.DebianGuestManager" ],
-            from: "#debian-guest-manager",
-            source_availability: "unknown",
-        },
-        {
-            protocol: [ "fuchsia.virtualization.ZirconGuestManager" ],
-            from: "#zircon-guest-manager",
-            source_availability: "unknown",
-        },
-        {
-            protocol: [ "fuchsia.virtualization.UosGuestManager" ],
-            from: "#uos-guest-manager",
-            source_availability: "unknown",
-        },
-        {
-            protocol: [ "fuchsia.virtualization.AiboxGuestManager" ],
-            from: "#aibox-guest-manager",
+            protocol: [
+                "fuchsia.virtualization.GuestManager.uos",
+                "fuchsia.virtualization.GuestManager.aibox",
+            ],
+            from: "#rooibok-vmm",
             source_availability: "unknown",
         },
         {

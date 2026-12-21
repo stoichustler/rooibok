@@ -15,6 +15,7 @@ group("drivers") {
     "drivers/mbr",
     "drivers/nvme",
     "drivers/pci-sdhci",
+    "drivers/rk-sdmmc",
     "drivers/ramdisk",
     "drivers/sdhci",
     "drivers/sdmmc",

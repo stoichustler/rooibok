@@ -126,11 +126,15 @@ assembly_input_bundle("embeddable") {
   ]
   bootfs_packages = [
     "//src/bringup/bin/critical-services:package",
+    "//src/diagnostics/archivist:package",
     "//src/power/shutdown-shim:package",
   ]
 
   root_shards = [ "//src/sys/root/root.cml" ]
-  bootstrap_shards = [ "//src/sys/bootstrap/meta/bootstrap.cml" ]
+  bootstrap_shards = [
+    "//src/diagnostics/archivist/meta/archivist.bootstrap_shard.cml",
+    "//src/sys/bootstrap/meta/bootstrap.cml",
+  ]
 
   boot_driver_packages = [
     {
@@ -697,8 +701,8 @@ assembly_input_bundle("core_realm") {
   ]
   if (rooibok_headless_virt) {
     core_shards = [
-      "//src/rooibok/core/meta/core.cml",
-      "//src/rooibok/core/meta/core-env.core_shard.cml",
+      "//src/rooibok/meta/core.cml",
+      "//src/rooibok/meta/core-env.core_shard.cml",
       "//src/sys/core/meta/unrestricted-storage.core_shard.cml",
     ]
   } else {
@@ -2022,19 +2026,17 @@ assembly_input_bundle("virtualization_support") {
     bootfs_packages = [ "//src/virtualization/bin/vmm_launcher" ]
     bootstrap_shards = [ "//src/virtualization/bin/vmm_launcher/meta/vmm_launcher.bootstrap_shard.cml" ]
     if (rooibok_headless_virt) {
-      base_packages = [
-        "//src/virtualization/bin/guest:guest_package",
-        "//src/virtualization/bin/guest_manager:aibox_guest_manager",
-        "//src/virtualization/bin/guest_manager:uos_guest_manager",
+      bootfs_packages += [
+        "//src/virtualization/bin/guest_manager:rooibok_vmm",
+        "//src/virtualization/packages/rooibok_aibox:aibox_guest",
+        "//src/virtualization/packages/rooibok_uos:uos_guest",
       ]
-      core_shards = [
-        "//src/virtualization/bin/guest_manager/meta/aibox_guest_manager.core_shard.cml",
-        "//src/virtualization/bin/guest_manager/meta/uos_guest_manager.core_shard.cml",
-      ]
+      bootstrap_shards += [ "//src/virtualization/bin/guest_manager/meta/rooibok_vmm.bootstrap_shard.cml" ]
+      base_packages = [ "//src/virtualization/bin/guest:guest_package" ]
       shell_commands = [
         {
           package = "rooibok"
-          components = [ "rooibok" ]
+          components = [ "rbk" ]
         },
       ]
     }

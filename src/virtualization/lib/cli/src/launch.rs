@@ -1,7 +1,6 @@
 // Copyright 2022 The Fuchsia Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
-use crate::attach::attach;
 use crate::platform::PlatformServices;
 use fidl_fuchsia_virtualization::{GuestConfig, GuestManagerError, GuestMarker, GuestProxy};
 use guest_cli_args as arguments;
@@ -54,15 +53,9 @@ pub async fn handle_launch<P: PlatformServices>(
     args: &arguments::launch_args::LaunchArgs,
 ) -> LaunchResult {
     let config = parse_vmm_args(args);
-    let guest = launch(services, args.guest_type, config).await;
-    if let Err(err) = guest {
-        return err;
-    }
-
-    if !args.detach {
-        if let Err(err) = attach(guest.unwrap(), false).await {
-            return LaunchResult::AttachFailed(format!("{}", err));
-        }
+    match launch(services, args.guest_type, config).await {
+        Err(err) => return err,
+        Ok(_) => {}
     }
 
     LaunchResult::LaunchCompleted
@@ -102,7 +95,6 @@ async fn launch<P: PlatformServices>(
 ) -> Result<GuestProxy, LaunchResult> {
     let (guest, guest_server_end) = fidl::endpoints::create_proxy::<GuestMarker>();
 
-    println!("Starting {}", guest_type);
     let manager = services
         .connect_to_manager(guest_type)
         .await
@@ -112,7 +104,9 @@ async fn launch<P: PlatformServices>(
         Err(fidl::Error::ClientChannelClosed { .. }) => Err(LaunchResult::RoutingError(guest_type)),
         Err(err) => Err(LaunchResult::FidlError(format!("Send launch message - {}", err))),
         Ok(launch_result) => match launch_result {
-            Ok(()) => Ok(guest),
+            Ok(()) => {
+                Ok(guest)
+            }
             Err(error) => Err(LaunchResult::LaunchFailure(error.into_primitive())),
         },
     }

@@ -1,0 +1,14 @@
+{
+    "short_description": "Rockchip dwcmshc SDHCI provider (RK3588 eMMC)",
+    "manufacturer": "Rockchip",
+    "families": [
+        "rk3588"
+    ],
+    "models": [
+        "kedge2"
+    ],
+    "areas": [
+        "Block",
+        "Storage"
+    ]
+}

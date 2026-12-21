@@ -105,6 +105,10 @@ ArchPhysInfo* gArchPhysInfo;
 void ArchSetUp(ktl::optional<EarlyBootZbi> zbi) {
   gArchPhysInfo = &gArchPhysInfoStorage;
 
+#ifdef __ROOIBOK__
+  gArchPhysInfo->boot_el = static_cast<uint8_t>(arch::ArmCurrentEl::Read().el());
+#endif
+
   // Hereafter any machine exceptions should be handled.
   ArmSetVbar(phys_exception);
 

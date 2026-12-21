@@ -3,9 +3,9 @@
 Host tool: `rkdeveloptool` (`apt install rkdeveloptool`).
 
 ```
-make lk BOARD=zero3w
+make BOARD=zero3w
 make flash BOARD=zero3w
-make lk BOARD=kedge2
+make BOARD=kedge2
 make flash BOARD=kedge2
 ```
 
@@ -16,8 +16,8 @@ make flash BOARD=kedge2
 | Maskrom `db` | `lk/boards/zero3w/rk356x_spl_loader.bin` or `lk/boards/kedge2/rk3588_spl_loader.bin` | SPL + DDR. Not a GPT partition. |
 | GPT `uboot` LBA `0x4000` | `out/<board>/lk/lk.img` | TFA BL31 + host LK BL33 FIT. SPL loads this. |
 | GPT `rooibok` LBA `0x8000` | `out/<board>/rooibok.img` | Host FIT (boot-shim + fuchsia.zbi). Host LK loads this. |
-| GPT `lk-uos` / `rooibok-uos` | `lk-uos.img` / `rooibok-uos.img` | UOS guest LK, then UOS FIT. |
-| GPT `lk-aibox` / `rooibok-aibox` | `lk-aibox.img` / `rooibok-aibox.img` | AIBox-OS guest LK, then AIBox FIT. |
+| GPT `rooibok-uos` LBA `0x48000` | `rooibok-uos.img` | UOS FIT. VMM unpacks and jumps to Linux. |
+| GPT `rooibok-aibox` LBA `0x6a000` | `rooibok-aibox.img` | AIBox FIT. VMM unpacks and jumps to Linux. |
 
 Ramdisk and FVM are optional. GPT names live in `*-parameter.txt` next to the loader.
 

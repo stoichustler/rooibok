@@ -61,6 +61,7 @@ source_set("sdhci-driver-source") {
   public_deps = [
     ":dma-descriptor-builder",
     ":sdhci-config",
+    "//sdk/fidl/fuchsia.boot.metadata:fuchsia.boot.metadata_cpp",
     "//sdk/fidl/fuchsia.hardware.sdhci:fuchsia.hardware.sdhci_cpp",
     "//sdk/fidl/fuchsia.hardware.sdmmc:fuchsia.hardware.sdmmc_cpp",
     "//sdk/lib/driver/metadata/cpp",

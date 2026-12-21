@@ -72,8 +72,6 @@ void lk_main(ulong arg0, ulong arg1, ulong arg2, ulong arg3) {
     dprintf(INFO, "\nwelcome to lk trusty tee 🅣 \n\n");
 #elif LK_BOOTLOADER
     dprintf(INFO, "\nwelcome to lk bootloader 🅚 \n\n");
-#elif LK_VBOOT
-    dprintf(INFO, "\nwelcome to lk bootloader 🅥 \n\n");
 #elif WITH_SMP
     dprintf(INFO, "\nwelcome to lk/MP\n\n");
 #else

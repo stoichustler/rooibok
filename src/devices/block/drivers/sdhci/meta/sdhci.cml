@@ -19,6 +19,7 @@
         { service: "fuchsia.hardware.power.PowerTokenService" },
         { service: "fuchsia.hardware.sdmmc.SdmmcMetadata" },
         { service: "fuchsia.hardware.sdmmc.SdmmcService" },
+        { service: "fuchsia.boot.metadata.PartitionMap" },
     ],
     use: [
         {
@@ -32,6 +33,10 @@
         { service: "fuchsia.hardware.power.PowerTokenService" },
         { service: "fuchsia.hardware.sdmmc.SdmmcMetadata" },
         { service: "fuchsia.hardware.sdhci.Service" },
+        {
+            service: "fuchsia.boot.metadata.PartitionMap",
+            availability: "optional",
+        },
     ],
     expose: [
         {
@@ -44,6 +49,10 @@
         },
         {
             service: "fuchsia.hardware.sdmmc.SdmmcService",
+            from: "self",
+        },
+        {
+            service: "fuchsia.boot.metadata.PartitionMap",
             from: "self",
         },
     ],

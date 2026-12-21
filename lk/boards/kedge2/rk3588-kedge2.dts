@@ -24,17 +24,19 @@
 		stdout-path = "serial2:1500000n8";
 	};
 
-	/* 8 GiB DRAM. Skip [0, 2MiB) TFA TZRAM; the phys pool would
-	 * otherwise put bookkeeping at 0x10000 and hang.
-	 *   0x00200000..0x10000000   Rooibok host
-	 *   0x10000000..0x18000000   UOS VM (reserved)
-	 *   0x18000000..0x200000000  AIBox-OS VM (reserved)
+	/* 8 GiB DRAM. Skip [0, 2MiB) TFA TZRAM. RK3588 MMIO sits at
+	 * 0xf0000000..0x100000000, so do not claim that as RAM.
+	 *   0x00200000..0x0f0000000  DRAM below peripherals
+	 *   0x100000000..0x200000000 DRAM above peripherals
 	 */
 	memory@200000 {
 		device_type = "memory";
-		reg = <0x0 0x00200000 0x1 0xffe00000>;
+		reg = <0x0 0x00200000 0x0 0xefe00000>,
+		      <0x1 0x00000000 0x1 0x00000000>;
 	};
 
+	/* Must match /rooibok dram. Boot-shim treats these as kReserved so
+	 * PMM does not own them and zx_vmo_create_physical is allowed. */
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -44,14 +46,131 @@
 			compatible = "rooibok,uos-reserved";
 			no-map;
 			reg = <0x0 0x10000000 0x0 0x08000000>;
-			cpus = <&cpu0 &cpu1>;
 		};
 
-		aibox@18000000 {
+		/* Skip RK3588 MMIO 0xf0000000..0x100000000 (GIC). */
+		aibox-low@18000000 {
 			compatible = "rooibok,aibox-reserved";
 			no-map;
-			reg = <0x0 0x18000000 0x1 0xe8000000>;
-			cpus = <&cpu2 &cpu3 &cpu4 &cpu5 &cpu6 &cpu7>;
+			reg = <0x0 0x18000000 0x0 0xd8000000>;
+		};
+
+		aibox-high@100000000 {
+			compatible = "rooibok,aibox-reserved";
+			no-map;
+			reg = <0x1 0x00000000 0x1 0x00000000>;
+		};
+	};
+
+	rooibok {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		rooibok-uos@10000000 {
+			compatible = "rooibok,uos";
+			dram = <0x0 0x10000000 0x0 0x08000000>;
+			vcpu = <2>;
+			/* Uos
+			 *
+			 * vcpu 0 <-> pcpu 0
+			 * vcpu 1 <-> pcpu 1
+			 */
+			pcpu = <0 1>;
+			/* 0 = stock Enter; 1 = pin + yield. */
+			sched-policy = <1>;
+			/* GPT: 0x22000 sectors rooibok-uos. */
+			load {
+				#address-cells = <2>;
+				#size-cells = <2>;
+
+				kernel@11000000 {
+					reg = <0x0 0x11000000 0x0 0x02800000>;
+				};
+
+				ramdisk@13800000 {
+					reg = <0x0 0x13800000 0x0 0x00800000>;
+				};
+
+				dtb@10800000 {
+					reg = <0x0 0x10800000 0x0 0x00080000>;
+				};
+
+				rooibok-uos@14000000 {
+					reg = <0x0 0x14000000 0x0 0x04000000>;
+				};
+			};
+			vmem {
+				#address-cells = <2>;
+				#size-cells = <2>;
+
+				pcie-apb@fe190000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfe190000 0x0 0x10000>;
+				};
+				pcie-cfg@f4000000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xf4000000 0x0 0x100000>;
+				};
+				pcie-win@f4100000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xf4100000 0x0 0xf00000>;
+				};
+				pcie-dbi@a41000000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0xa 0x41000000 0x0 0x400000>;
+				};
+			};
+		};
+
+		rooibok-aibox@18000000 {
+			compatible = "rooibok,aibox";
+			dram = <0x0 0x18000000 0x0 0xd8000000>,
+			       <0x1 0x00000000 0x1 0x00000000>;
+			vcpu = <6>;
+			/* AIbox
+			 *
+			 * vcpu 0 <-> pcpu 2
+			 * vcpu 1 <-> pcpu 3
+			 * vcpu 2 <-> pcpu 4
+			 * vcpu 3 <-> pcpu 5
+			 * vcpu 4 <-> pcpu 6
+			 * vcpu 5 <-> pcpu 7
+			 */
+			pcpu = <2 3 4 5 6 7>;
+			/* 0 = stock Enter; 1 = pin + yield. */
+			sched-policy = <1>;
+			/* GPT: 0x22000 sectors rooibok-aibox. */
+			load {
+				#address-cells = <2>;
+				#size-cells = <2>;
+
+				kernel@1a000000 {
+					reg = <0x0 0x1a000000 0x0 0x04000000>;
+				};
+
+				ramdisk@1e000000 {
+					reg = <0x0 0x1e000000 0x0 0x02000000>;
+				};
+
+				dtb@18800000 {
+					reg = <0x0 0x18800000 0x0 0x00080000>;
+				};
+
+				rooibok-aibox@20000000 {
+					reg = <0x0 0x20000000 0x0 0x04000000>;
+				};
+			};
+			vmem {
+				#address-cells = <2>;
+				#size-cells = <2>;
+
+				npu@fdab0000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfdab0000 0x0 0x30000>;
+					interrupts = <142 143 144>;
+				};
+			};
 		};
 	};
 

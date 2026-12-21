@@ -41,12 +41,19 @@
             protocol: [ "fuchsia.memorypressure.Provider" ],
             availability: "optional",
         },
+        {
+            directory: "block",
+            rights: [ "r*" ],
+            path: "/block",
+            availability: "optional",
+        },
     ],
     offer: [
         {
             protocol: [
                 "fuchsia.element.GraphicalPresenter",
                 "fuchsia.kernel.HypervisorResource",
+                "fuchsia.kernel.MmioResource",
                 "fuchsia.kernel.VmexResource",
                 "fuchsia.media.Audio",
                 "fuchsia.net.virtualization.Control",
@@ -58,6 +65,18 @@
             ],
             from: "parent",
             to: "#vmm",
+        },
+        {
+            protocol: "fuchsia.boot.Items",
+            from: "parent",
+            to: "#vmm",
+            availability: "optional",
+        },
+        {
+            directory: "block",
+            from: "parent",
+            to: "#vmm",
+            availability: "optional",
         },
         {
             protocol: [

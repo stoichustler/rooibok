@@ -91,6 +91,11 @@ zx_status_t PartitionDevice::AddDevice() {
                                     static_cast<uint32_t>(ZX_PROTOCOL_BLOCK_IMPL));
 
   std::vector<fuchsia_driver_framework::wire::Offer> offers = compat_server_.CreateOffers2(arena);
+#ifdef __ROOIBOK__
+  if (auto offer = sdmmc_parent_->parent()->MakePartitionMapOffer(arena); offer.has_value()) {
+    offers.push_back(*offer);
+  }
+#endif
 
   const auto args = fuchsia_driver_framework::wire::NodeAddArgs::Builder(arena)
                         .name(arena, partition_name_)

@@ -1,0 +1,13 @@
+{
+    "short_description": "Khadas Edge 2 board driver",
+    "manufacturer": "Khadas",
+    "families": [
+        "rk3588"
+    ],
+    "models": [
+        "kedge2"
+    ],
+    "areas": [
+        "Board"
+    ]
+}

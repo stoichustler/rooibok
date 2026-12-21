@@ -5,6 +5,7 @@
 #ifndef SRC_DEVICES_BLOCK_DRIVERS_SDHCI_SDHCI_H_
 #define SRC_DEVICES_BLOCK_DRIVERS_SDHCI_SDHCI_H_
 
+#include <fidl/fuchsia.boot.metadata/cpp/fidl.h>
 #include <fidl/fuchsia.hardware.sdhci/cpp/driver/fidl.h>
 #include <fidl/fuchsia.hardware.sdmmc/cpp/driver/fidl.h>
 #include <fidl/fuchsia.hardware.sdmmc/cpp/driver/wire.h>
@@ -284,6 +285,7 @@ class Sdhci : public fdf::DriverBase, public fdf::WireServer<fuchsia_hardware_sd
   fidl::WireSyncClient<fuchsia_driver_framework::NodeController> node_controller_;
 
   fdf_metadata::MetadataServer<fuchsia_hardware_sdmmc::SdmmcMetadata> metadata_server_;
+  fdf_metadata::MetadataServer<fuchsia_boot_metadata::PartitionMap> partition_map_metadata_server_;
 
   fdf::Dispatcher irq_dispatcher_;
 

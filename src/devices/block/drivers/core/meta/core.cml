@@ -21,6 +21,9 @@
             protocol: [ "fuchsia.scheduler.RoleManager" ],
             availability: "optional",
         },
-        { service: "fuchsia.boot.metadata.PartitionMap" },
+        {
+            service: "fuchsia.boot.metadata.PartitionMap",
+            availability: "optional",
+        },
     ],
 }

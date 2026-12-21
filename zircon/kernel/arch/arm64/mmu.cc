@@ -1480,11 +1480,18 @@ zx_status_t ArmArchVmAspace::MapContiguous(vaddr_t vaddr, paddr_t paddr, size_t 
       // fully to PoC (not just PoU as required for icache consistency) as guests, who can disable
       // their caches at will, could otherwise see stale data that hasn't been written back to
       // memory yet.
+#ifdef __ROOIBOK__
+      // Reserved guest DRAM is not in the physmap (host PMM never owned it).
+      if (is_physmap_phys_addr(paddr)) {
+#endif
       ArmVmICacheConsistencyManager cache_cm;
       if (type_ == ArmAspaceType::kHypervisor) {
         cache_cm.ForceCleanToPoC();
       }
       cache_cm.SyncAddr(reinterpret_cast<vaddr_t>(paddr_to_physmap(paddr)), count * PAGE_SIZE);
+#ifdef __ROOIBOK__
+      }
+#endif
     }
     pte_t attrs = MmuParamsFromFlags(mmu_flags);
 
@@ -1565,6 +1572,11 @@ zx_status_t ArmArchVmAspace::Map(vaddr_t vaddr, paddr_t* phys, size_t count, uin
     if ((mmu_flags & ARCH_MMU_FLAG_PERM_EXECUTE) || type_ == ArmAspaceType::kHypervisor) {
       ArmVmICacheConsistencyManager cache_cm;
       for (size_t idx = 0; idx < count; ++idx) {
+#ifdef __ROOIBOK__
+        if (!is_physmap_phys_addr(phys[idx])) {
+          continue;
+        }
+#endif
         // See comment in MapContiguous for why we do this for the hypervisor.
         if (type_ == ArmAspaceType::kHypervisor) {
           cache_cm.ForceCleanToPoC();
@@ -1687,7 +1699,11 @@ zx_status_t ArmArchVmAspace::Protect(vaddr_t vaddr, size_t count, uint mmu_flags
       paddr_t paddr;
       uint flags;
       if (QueryLocked(vaddr + idx * PAGE_SIZE, &paddr, &flags) == ZX_OK &&
+#ifdef __ROOIBOK__
+          (flags & ARCH_MMU_FLAG_PERM_EXECUTE) && is_physmap_phys_addr(paddr)) {
+#else
           (flags & ARCH_MMU_FLAG_PERM_EXECUTE)) {
+#endif
         cache_cm.SyncAddr(reinterpret_cast<vaddr_t>(paddr_to_physmap(paddr)), PAGE_SIZE);
         pages_synced++;
       }

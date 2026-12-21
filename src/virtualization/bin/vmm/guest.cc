@@ -8,6 +8,7 @@
 #include <lib/zircon-internal/align.h>
 #include <zircon/assert.h>
 #include <zircon/status.h>
+#include <zircon/types.h>
 #include <zircon/syscalls/hypervisor.h>
 #include <zircon/threads.h>
 
@@ -347,12 +348,95 @@ zx_status_t Guest::Init(uint64_t guest_memory, uint64_t pluggable_region_size,
   return ZX_OK;
 }
 
+#ifdef __ROOIBOK__
+zx_status_t Guest::InitResvGuestDram(const std::vector<GuestMemoryRegion>& regions) {
+  if (regions.empty()) {
+    return ZX_ERR_INVALID_ARGS;
+  }
+
+  zx::resource hypervisor_resource;
+  zx_status_t status = get_hypervisor_resource(&hypervisor_resource);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to get hypervisor resource";
+    return status;
+  }
+  status = zx::guest::create(hypervisor_resource, 0, &guest_, &vmar_);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to create guest";
+    return status;
+  }
+
+  zx::resource mmio_resource;
+  status = get_mmio_resource(&mmio_resource);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to get MMIO resource";
+    return status;
+  }
+
+  zx::resource vmex_resource;
+  status = get_vmex_resource(&vmex_resource);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to get VMEX resource";
+    return status;
+  }
+
+  memory_regions_.clear();
+  std::vector<zx::vmo> vmos;
+  vmos.reserve(regions.size());
+  for (const GuestMemoryRegion& in : regions) {
+    const uint64_t size = Guest::GetPageAlignedGuestMemory(in.size);
+    FX_LOGS(INFO) << "Guest::InitResvGuestDram base=0x" << std::hex << in.base << " size=0x" << size;
+
+    zx::vmo vmo;
+    status = zx::vmo::create_physical(mmio_resource, in.base, size, &vmo);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "Failed to map reserved DRAM at 0x" << std::hex << in.base;
+      return status;
+    }
+    // Physical VMOs default to uncached. ARM stage-2 rejects execute+uncached
+    // (instruction abort at the LK entry). This range is DRAM.
+    status = vmo.set_cache_policy(ZX_CACHE_POLICY_CACHED);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "Failed to set cached policy on reserved DRAM";
+      return status;
+    }
+    status = vmo.replace_as_executable(vmex_resource, &vmo);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "Failed to make VMO executable";
+      return status;
+    }
+
+    zx_gpaddr_t addr;
+    status = vmar_.map(ZX_VM_PERM_READ | ZX_VM_PERM_WRITE | ZX_VM_PERM_EXECUTE | ZX_VM_SPECIFIC |
+                           ZX_VM_REQUIRE_NON_RESIZABLE,
+                       in.base, vmo, 0, size, &addr);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "Failed to map guest physical memory at 0x" << std::hex << in.base;
+      return status;
+    }
+
+    memory_regions_.push_back({in.base, size});
+    vmos.push_back(std::move(vmo));
+  }
+
+  status = phys_mem_.InitRegions(memory_regions_, std::move(vmos));
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to initialize guest physical memory";
+    return status;
+  }
+
+  return ZX_OK;
+}
+#endif
+
 zx_status_t Guest::CreateMapping(TrapType type, uint64_t addr, size_t size, uint64_t offset,
                                  IoHandler* handler, async_dispatcher_t* dispatcher) {
   uint32_t kind = trap_kind(type);
   mappings_.emplace_front(kind, addr, size, offset, handler);
   zx_status_t status = mappings_.front().SetTrap(this, dispatcher);
   if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "CreateMapping trap 0x" << std::hex << addr << "+0x" << size
+                            << " kind=" << kind;
     mappings_.pop_front();
     return status;
   }

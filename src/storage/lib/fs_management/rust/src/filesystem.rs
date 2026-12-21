@@ -186,23 +186,26 @@ impl Filesystem {
                 );
 
                 let collection_ref = fdecl::CollectionRef { name: collection_name };
-                let child_decls = vec![
-                    fdecl::Child {
+                // Relative URLs resolve against this package. Skip if the
+                // manifest is not packaged here (avoids ManifestNotFound).
+                let mut child_decls = Vec::new();
+                if std::path::Path::new(&format!("/pkg/meta/{}.cm", component_name)).exists() {
+                    child_decls.push(fdecl::Child {
                         name: Some(format!("{}-relative", name)),
                         url: Some(format!("#meta/{}.cm", component_name)),
                         startup: Some(fdecl::StartupMode::Lazy),
                         ..Default::default()
-                    },
-                    fdecl::Child {
-                        name: Some(name),
-                        url: Some(format!(
-                            "fuchsia-boot:///{}#meta/{}.cm",
-                            component_name, component_name
-                        )),
-                        startup: Some(fdecl::StartupMode::Lazy),
-                        ..Default::default()
-                    },
-                ];
+                    });
+                }
+                child_decls.push(fdecl::Child {
+                    name: Some(name),
+                    url: Some(format!(
+                        "fuchsia-boot:///{}#meta/{}.cm",
+                        component_name, component_name
+                    )),
+                    startup: Some(fdecl::StartupMode::Lazy),
+                    ..Default::default()
+                });
                 let realm_proxy = connect_to_protocol::<RealmMarker>()?;
                 for child_decl in child_decls {
                     // Launch a new component in our collection.

@@ -14,12 +14,19 @@
 #include "src/virtualization/bin/vmm/platform_device.h"
 
 class Guest;
+#ifdef __ROOIBOK__
+class VmlogStore;
+#endif
 
 // Implements the PL011 UART.
 class Pl011 : public IoHandler, public PlatformDevice {
  public:
   Pl011(zx::socket socket);
   zx_status_t Init(Guest* guest);
+#ifdef __ROOIBOK__
+  zx_status_t Init(Guest* guest, uint64_t phys_base);
+  void SetVmlogStore(VmlogStore* store) { store_ = store; }
+#endif
 
   // |IoHandler|
   zx_status_t Read(uint64_t addr, IoValue* value) override;
@@ -39,6 +46,10 @@ class Pl011 : public IoHandler, public PlatformDevice {
   uint16_t tx_offset_ __TA_GUARDED(mutex_) = 0;
   uint16_t control_ __TA_GUARDED(mutex_) = 0;
   uint16_t lcr_ __TA_GUARDED(mutex_) = 0;
+#ifdef __ROOIBOK__
+  uint64_t phys_base_ = 0;
+  VmlogStore* store_ = nullptr;
+#endif
 
   void Print(uint8_t ch);
 };

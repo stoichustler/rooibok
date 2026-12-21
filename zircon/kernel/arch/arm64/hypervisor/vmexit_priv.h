@@ -17,6 +17,7 @@ typedef struct zx_port_packet zx_port_packet_t;
 
 struct GuestState;
 class GichState;
+class Vcpu;
 
 // clang-format off
 
@@ -155,6 +156,10 @@ struct SError {
 void timer_maybe_interrupt(GuestState* guest_state, GichState* gich_state);
 zx::result<> vmexit_handler(uint64_t* hcr, GuestState* guest_state, GichState* gich_state,
                             hypervisor::GuestPhysicalAspace* gpa, hypervisor::TrapMap* traps,
+#ifdef __ROOIBOK__
+                            zx_port_packet_t* packet, Vcpu* vcpu);
+#else
                             zx_port_packet_t* packet);
+#endif
 
 #endif  // ZIRCON_KERNEL_ARCH_ARM64_HYPERVISOR_VMEXIT_PRIV_H_

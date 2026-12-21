@@ -489,4 +489,9 @@ class HandoffPrep {
   HandoffVmoList extra_vmos_;
 };
 
+// After the kernel ELF is relocated, drop to EL1 if we booted at EL2 so
+// HandoffPrep can use kernel high VAs (EL2 has no TTBR1). Installs
+// arm64_el2_init_table first (Momentum arm64_elX_to_el1). No-op on other arch.
+void ArchDropToEl1ForKernelHandoff(const ElfImage& kernel);
+
 #endif  // ZIRCON_KERNEL_PHYS_HANDOFF_PREP_H_

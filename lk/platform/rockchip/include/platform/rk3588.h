@@ -11,8 +11,7 @@
  */
 #pragma once
 
-/* TFA TZRAM is [0, 1MiB). Skip 2MiB like RK356x.
- * Guest vboot overrides these to uos-reserved / aibox-reserved. */
+/* TFA TZRAM is [0, 1MiB). Skip 2MiB like RK356x. */
 #ifndef MEMORY_BASE_PHYS
 #define MEMORY_BASE_PHYS     0x00200000UL
 #endif

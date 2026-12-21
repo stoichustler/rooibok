@@ -84,6 +84,19 @@ FUNCTION(arm64_reset)
     adrp    tmp, arm64_boot_el
     str     boot_el, [tmp, #:lo12:arm64_boot_el]
 
+#ifdef ROOIBOK_GUEST
+.macro rooibok_vmlog_mark addr, hi
+    ldr     tmp, =\addr
+    mov     wtmp2, #0x5652
+    movk    wtmp2, #\hi, lsl #16
+    str     wtmp2, [tmp]
+    dc      cvac, tmp
+    dsb     sy
+.endm
+    /* 'RVKL' at vmlog PA. Host sees this if mapping/MMU never finish. */
+    rooibok_vmlog_mark (MEMORY_BASE_PHYS + MEMORY_APERTURE_SIZE - 0x100000), 0x4c4b
+#endif
+
 #if WITH_KERNEL_VM
     /* load the base of the translation table */
     adr_global page_table1, arm64_kernel_translation_table
@@ -280,6 +293,30 @@ FUNCTION(arm64_reset)
     b       .Lmap_range_one_table_loop
 
 .Linitial_mapping_done:
+#ifdef ROOIBOK_GUEST
+    /*
+     * Table walks at MMU-on read PoC. calloc cleaned zeros, then we stored
+     * PTEs — those lines can still be dirty. Clean inner tables (boot_alloc)
+     * then the top-level TTBR1 (lk2).
+     */
+    adr     phys_offset, .Lphys_offset
+    ldr     tmp, =.Lphys_offset
+    sub     phys_offset, tmp, phys_offset
+    adr_global tmp, boot_alloc_start
+    ldr     x0, [tmp]
+    sub     x0, x0, phys_offset
+    adr_global tmp, boot_alloc_end
+    ldr     x1, [tmp]
+    sub     x1, x1, phys_offset
+    subs    x1, x1, x0
+    b.eq    .Lrooibok_clean_ttbr1
+    bl      arch_clean_invalidate_cache_range
+.Lrooibok_clean_ttbr1:
+    adr_global tmp, arm64_kernel_translation_table
+    mov     x0, tmp
+    mov     x1, #(MMU_KERNEL_PAGE_TABLE_ENTRIES_TOP << 3)
+    bl      arch_clean_invalidate_cache_range
+#endif
     /*
      * Compute the base TCR configuration and save it in arm64_mmu_tcr_flags.
      * mmu.c builds every later TCR value from it: EPD0 is ORed on here and in
@@ -343,10 +380,19 @@ FUNCTION(arm64_reset)
     adrp    tmp2, arm64_mmu_tcr_flags
     str     tmp, [tmp2, #:lo12:arm64_mmu_tcr_flags]
 
+#ifdef ROOIBOK_GUEST
+    /* 'RVMP' — tables built, still identity. */
+    rooibok_vmlog_mark (MEMORY_BASE_PHYS + MEMORY_APERTURE_SIZE - 0x100000), 0x504d
+#endif
+
     // Turn on the mmu
     bl      arm64_enable_mmu
 
     // Running in high kernel space virtual address from here on out
+#ifdef ROOIBOK_GUEST
+    /* 'RVMU' — MMU on, store via high VA. */
+    rooibok_vmlog_mark (KERNEL_BASE + MEMORY_BASE_PHYS + MEMORY_APERTURE_SIZE - 0x100000), 0x554d
+#endif
 #endif /* WITH_KERNEL_VM */
 
     /* load the stack pointer */
@@ -535,8 +581,8 @@ LOCAL_FUNCTION(trampoline_vbar)
     VBAR_HANG
     /* exception vector for synchronous exceptions from current EL -> current EL */
 .org 0x200
-    adr_global tmp, .Lmmu_on_pc
-    br      tmp
+    /* PC-relative (lk2). VBAR is the high VA, so this lands on .Lmmu_on_pc high VA. */
+    b       .Lmmu_on_pc
 .org 0x280
     VBAR_HANG
 .org 0x300

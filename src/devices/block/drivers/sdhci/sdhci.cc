@@ -1487,6 +1487,13 @@ zx_status_t Sdhci::InitCqhciMmio() {
 }
 
 zx::result<> Sdhci::Start() {
+  if (zx::result result =
+          partition_map_metadata_server_.ForwardAndServe(*outgoing(), dispatcher(), incoming());
+      result.is_error()) {
+    FDF_LOG(ERROR, "Failed to forward partition map: %s", result.status_string());
+    return result.take_error();
+  }
+
   {
     zx::result sdhci = incoming()->Connect<fuchsia_hardware_sdhci::Service::Device>();
     if (sdhci.is_error()) {
@@ -1573,6 +1580,9 @@ zx::result<> Sdhci::Start() {
       metadata_server_.MakeOffer(),
       fdf::MakeOffer2<fuchsia_hardware_sdmmc::SdmmcService>(),
   };
+  if (auto offer = partition_map_metadata_server_.CreateOffer(); offer.has_value()) {
+    offers.push_back(std::move(*offer));
+  }
 
   // The SDHCI core driver does not have to take any action when the SDMMC device or controller
   // power elements change state. Therefore we can simply forward PowerTokenService from our parent

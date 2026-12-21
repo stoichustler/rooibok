@@ -84,7 +84,6 @@ rooibok_omit_aib_globs = [
   "hwinfo*",
   "feedback*",
   "forensics*",
-  "archivist*",
   "diagnostics*",
   "detect_*",
   "triage*",

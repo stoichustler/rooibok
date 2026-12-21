@@ -1,11 +1,11 @@
 # Rooibok OS + LK (bootloader).
 #
 #   export ROOIBOK_SDK=/path/to/rooibok-sdk
-#   make BOARD=qemu
-#   make qemu              # build the product and boot it in QEMU
-#   make lk BOARD=qemu     # TFA BL31 + Trusty + lkboot FIT
-#   make lk BOARD=kedge2
-#   make lk BOARD=zero3w
+#   make BOARD=qemu        # Rooibok product + LK
+#   make qemu              # boot the assembled product in QEMU
+#   make lk BOARD=qemu     # LK only
+#   make BOARD=kedge2
+#   make flash BOARD=kedge2  # write existing images; does not build
 #
 # Board knobs live in make/<board>.mk. Adding a board is a new file there.
 # Does not put SDK files or symlinks in the source tree. GN sees
@@ -39,8 +39,6 @@ QEMU_RUN ?= 0
 LK_BL31 ?= elf
 TFA_FLAGS ?=
 LK_TEE_PROJECT ?=
-LK_VBOOT_UOS_PROJECT ?=
-LK_VBOOT_AIBOX_PROJECT ?=
 
 # Fuchsia GN host tag is linux-x64; this SDK uses linux-amd64.
 HOST_TAG_SDK := linux-amd64
@@ -60,6 +58,7 @@ GN_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/gn/$(HOST_TAG_SDK)/gn
 NINJA_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/ninja/$(HOST_TAG_SDK)/ninja
 CLANG_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/clang/$(HOST_TAG_SDK)/bin
 PY_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/bin
+PY_GN     := $(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/python3.11
 RUST_HOST := $(ROOIBOK_SDK)/prebuilt/third_party/rust/host/$(HOST_TAG_SDK)
 
 PRODUCT_GNI := //products/$(PRODUCT).gni
@@ -79,27 +78,40 @@ LK_BIN := $(LK_OUT)/lk.bin
 LK_IMG := $(LK_OUT)/lk.img
 TFA_BUILD := $(LK_OUT)/tfa/$(TFA_PLAT)/release
 
-.PHONY: all gen ninja img lk flash qemu clean help
-all: img
+.PHONY: all gen ninja img lk flash qemu clean help ensure-prebuilts
+all: img lk
 
 help:
-	@echo "make BOARD=<board> [PRODUCT=rooibok] [JOBS=N]"
+	@echo "make BOARD=<board> [PRODUCT=rooibok] [JOBS=N]  # Rooibok + LK"
 	@echo "  boards: $(BOARDS)"
 	@echo "make img    # pack boot-shim + fuchsia.zbi into out/$(BOARD)/rooibok.img"
-	@echo "make lk     # TFA + LK FIT (and guest vboot, if the board has them)"
-	@echo "make flash  # rkdeveloptool: SPL + lk.img + rooibok.img"
+	@echo "make lk     # TFA + host LK FIT"
+	@echo "make flash  # write existing images (does not build)"
 	@echo "make qemu   # boot the assembled product in QEMU"
 	@echo "  RUST_INCREMENTAL=1  # rustc incremental cache under out/<board>/"
 	@echo "  ROOIBOK_SDK=$(ROOIBOK_SDK)"
 	@echo "  out: $(OUT)"
 	@echo "  board: $(BOARD_MK)"
 
+# GN pins python3.11. The SDK ships 3.14, aliased under srcroot. If the SDK
+# path moved, those links dangle and ninja refuses to rebuild build.ninja.
+ensure-prebuilts: $(OUT)/.srcroot.stamp
+	@need=0; \
+	if [ ! -e "$(PY_GN)" ]; then need=1; fi; \
+	if [ "$$(cat $(OUT)/.prebuilt.stamp 2>/dev/null)" != "$(ROOIBOK_SDK)" ]; then need=1; fi; \
+	if [ "$$need" = 1 ]; then \
+	  rm -f $(OUT)/.prebuilt.stamp; \
+	  $(MAKE) --no-print-directory $(OUT)/.prebuilt.stamp; \
+	fi
+
 gen: $(NINJA)
 
 ninja: $(NINJA)
+	@$(MAKE) --no-print-directory ensure-prebuilts
 	@$(NINJA_BIN) -C $(OUT) -j$(JOBS)
 
 $(NINJA): $(ARGS_GN) $(OUT)/.srcroot.stamp $(OUT)/.prebuilt.stamp $(OUT)/.third_party.stamp
+	@$(MAKE) --no-print-directory ensure-prebuilts
 	@$(GN_BIN) gen $(OUT) --root=$(SRCROOT)
 	@# GN's regenerator depfile often omits the trailing newline ninja needs.
 	@if [ -f "$(OUT)/build.ninja.d" ] && [ "$$(tail -c1 "$(OUT)/build.ninja.d")" != "" ]; then \
@@ -143,11 +155,21 @@ $(OUT)/.srcroot.stamp: Makefile | $(OUT)
 	    analysis_options.yaml pyproject.toml pyrightconfig.json \
 	    rustfmt.toml LICENSE README.md \
 	    boards build bundles products \
-	    scripts sdk src tools zircon; do \
+	    scripts sdk tools zircon; do \
 	  [ -e "$(ROOT)/$$n" ] || continue; \
 	  rm -rf "$(SRCROOT)/$$n"; \
 	  ln -s "$(ROOT)/$$n" "$(SRCROOT)/$$n"; \
 	done
+	@# Per-subdir so src/diagnostics can overlay from sibling fuchsia.
+	@rm -rf "$(SRCROOT)/src"
+	@mkdir -p "$(SRCROOT)/src"
+	@for d in "$(ROOT)/src/"*; do \
+	  [ -e "$$d" ] || continue; \
+	  ln -sfn "$$d" "$(SRCROOT)/src/$$(basename "$$d")"; \
+	done
+	@if [ -d "$(ROOT)/../fuchsia/src/diagnostics" ]; then \
+	  ln -sfn "$(ROOT)/../fuchsia/src/diagnostics" "$(SRCROOT)/src/diagnostics"; \
+	fi
 	@# Regular files in out/ only. Unlink first so we never write through
 	@# a symlink into the Rooibok tree.
 	@rm -rf "$(SRCROOT)/.gn" "$(SRCROOT)/BUILD.gn" "$(SRCROOT)/integration"
@@ -187,7 +209,7 @@ $(OUT)/.srcroot.stamp: Makefile | $(OUT)
 	fi
 	@touch $@
 
-$(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp
+$(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
 	@mkdir -p $(SRCROOT)/prebuilt/third_party $(SRCROOT)/prebuilt/tools
 	@# Host-tag alias linux-amd64 -> linux-x64 for each SDK prebuilt.
 	@for p in clang gn ninja go qemu jq rust_bindgen gcc llvm; do \
@@ -260,6 +282,9 @@ $(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/pip3.11"
 	@ln -sfn "$(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/include/python3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/include/python3.11"
+	@test -e "$(PY_GN)" || { \
+	  echo "missing $(PY_GN); expected $(PY_BIN)/python3.14 (ROOIBOK_SDK=$(ROOIBOK_SDK))"; \
+	  exit 1; }
 	@for extra in zoneinfo ucd tzres fonts; do \
 	  if [ -d "$(ROOIBOK_SDK)/prebuilt/third_party/$$extra" ]; then \
 	    rm -f "$(SRCROOT)/prebuilt/third_party/$$extra"; \
@@ -279,7 +304,7 @@ $(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp
 	  ln -s "$(ROOIBOK_SDK)/prebuilt/tools/buildidtool/$(HOST_TAG_SDK)" \
 	    "$(SRCROOT)/prebuilt/tools/buildidtool/$(HOST_TAG_GN)"; \
 	fi
-	@touch $@
+	@printf '%s\n' "$(ROOIBOK_SDK)" > $@
 
 $(OUT)/.third_party.stamp: $(OUT)/.srcroot.stamp
 	@mkdir -p "$(SRCROOT)/third_party"
@@ -303,20 +328,6 @@ lk:
 	  TOOLCHAIN_PREFIX="$(LK_GCC)"
 	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.bin" "$(LK_BIN)"
 	@cp -f "$(LK_OUT)/build-$(LK_PROJECT)/lk.elf" "$(LK_OUT)/lk.elf"
-ifneq ($(LK_VBOOT_UOS_PROJECT),)
-	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
-	  PROJECT=$(LK_VBOOT_UOS_PROJECT) \
-	  BUILDROOT="$(LK_OUT)" \
-	  TOOLCHAIN_PREFIX="$(LK_GCC)"
-	@cp -f "$(LK_OUT)/build-$(LK_VBOOT_UOS_PROJECT)/lk.bin" "$(LK_OUT)/lk-uos.img"
-endif
-ifneq ($(LK_VBOOT_AIBOX_PROJECT),)
-	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
-	  PROJECT=$(LK_VBOOT_AIBOX_PROJECT) \
-	  BUILDROOT="$(LK_OUT)" \
-	  TOOLCHAIN_PREFIX="$(LK_GCC)"
-	@cp -f "$(LK_OUT)/build-$(LK_VBOOT_AIBOX_PROJECT)/lk.bin" "$(LK_OUT)/lk-aibox.img"
-endif
 ifneq ($(LK_TEE_PROJECT),)
 	@$(MAKE) -C "$(LK_DIR)" -j$(JOBS) \
 	  PROJECT=$(LK_TEE_PROJECT) \
@@ -350,10 +361,12 @@ endif
 	@mkimage -f "$(LK_OUT)/lk.its" "$(LK_IMG)"
 
 # Maskrom/Loader: GPT + SPL from lk/boards/<board>/, lk.img to uboot LBA 0x4000,
-# rooibok.img to GPT `rooibok`. Guest FITs if present.
-flash: lk
+# rooibok.img to GPT `rooibok`. Guest FITs if present. Does not build.
+flash:
 	@echo "flashing all built to $(BOARD)"
 	@test "$(LK_FLASH)" = 1 || { echo "BOARD=$(BOARD) has no flash path"; exit 1; }
+	@test -f "$(LK_IMG)" || { echo "missing $(LK_IMG); run make BOARD=$(BOARD)"; exit 1; }
+	@test -f "$(ROOIBOK_IMG)" || { echo "missing $(ROOIBOK_IMG); run make BOARD=$(BOARD)"; exit 1; }
 	@BOARD=$(BOARD) OUTDIR="$(LK_OUT)" ROOIBOK="$(ROOIBOK_IMG)" \
 	  "$(LK_DIR)/boards/flash.sh"
 
@@ -400,7 +413,7 @@ qemu: ninja
 
 clean:
 	@echo "<== clean all built"
-	@rm -rf "$(OUT)"
+	@rm -rf out
 
 tags:
 	@echo "<== generating ctags"

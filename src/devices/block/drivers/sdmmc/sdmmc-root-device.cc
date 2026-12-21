@@ -18,6 +18,15 @@ namespace sdmmc {
 zx::result<> SdmmcRootDevice::Start() {
   parent_node_.Bind(std::move(node()));
 
+#ifdef __ROOIBOK__
+  if (zx::result result =
+          partition_map_metadata_server_.ForwardAndServe(*outgoing(), dispatcher(), incoming());
+      result.is_error()) {
+    FDF_LOGL(ERROR, logger(), "Failed to forward partition map: %s", result.status_string());
+    return result.take_error();
+  }
+#endif
+
   fuchsia_hardware_sdmmc::SdmmcMetadata sdmmc_metadata;
   {
     zx::result result = GetMetadata();

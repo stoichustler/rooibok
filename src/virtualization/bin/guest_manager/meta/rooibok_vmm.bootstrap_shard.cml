@@ -1,0 +1,83 @@
+// Copyright 2026 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    children: [
+        {
+            name: "rooibok-vmm",
+            url: "fuchsia-boot:///rooibok_vmm#meta/rooibok_vmm.cm",
+        },
+    ],
+    offer: [
+        {
+            protocol: [
+                "fuchsia.boot.Items",
+                "fuchsia.kernel.HypervisorResource",
+                "fuchsia.kernel.IrqResource",
+                "fuchsia.kernel.MmioResource",
+                "fuchsia.kernel.VmexResource",
+            ],
+            from: "parent",
+            to: "#rooibok-vmm",
+        },
+        {
+            protocol: [
+                "fuchsia.scheduler.deprecated.ProfileProvider",
+                "fuchsia.scheduler.RoleManager",
+            ],
+            from: "#role_manager",
+            to: "#rooibok-vmm",
+        },
+        {
+            protocol: [ "fuchsia.sysinfo.SysInfo" ],
+            from: "#sysinfo",
+            to: "#rooibok-vmm",
+        },
+        {
+            protocol: [
+                "fuchsia.sysmem.Allocator",
+                "fuchsia.sysmem2.Allocator",
+            ],
+            from: "#sysmem",
+            to: "#rooibok-vmm",
+        },
+        {
+            dictionary: "diagnostics",
+            from: "self",
+            to: "#rooibok-vmm",
+        },
+        {
+            directory: "block",
+            from: "#fshost",
+            to: "#rooibok-vmm",
+        },
+        {
+            directory: "data",
+            from: "#fshost",
+            to: "#rooibok-vmm",
+        },
+        {
+            protocol: "fuchsia.tracing.provider.Registry",
+            from: "parent",
+            to: "#rooibok-vmm",
+            availability: "optional",
+        },
+        {
+            protocol: [
+                "fuchsia.virtualization.GuestManager.uos",
+                "fuchsia.virtualization.GuestManager.aibox",
+            ],
+            from: "#rooibok-vmm",
+            to: "#console-launcher",
+        },
+    ],
+    expose: [
+        {
+            protocol: [
+                "fuchsia.virtualization.GuestManager.uos",
+                "fuchsia.virtualization.GuestManager.aibox",
+            ],
+            from: "#rooibok-vmm",
+        },
+    ],
+}

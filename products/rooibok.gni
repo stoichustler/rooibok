@@ -1,5 +1,5 @@
 # Rooibok virt product: Standard/eng hypervisor host with Fxfs.
-# /core has guest_manager. VMM is in bootstrap. No OTA.
+# UOS and AIBox guest_manager are bootfs instances under bootstrap. No OTA.
 
 rooibok_headless_virt = true
 fxfs_blob = true

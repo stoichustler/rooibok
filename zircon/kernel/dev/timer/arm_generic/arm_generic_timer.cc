@@ -587,6 +587,13 @@ void ArmGenericTimerInit(const zbi_dcfg_arm_generic_timer_driver_t& config) {
             irq_virt, irq_phys, irq_sphys);
     irq_virt = 0;
   }
+#ifdef __ROOIBOK__
+  // Guest owns CNTV. Host leftover / preemption uses CNTP so EL2 can still
+  // fire the host timer (HCR.IMO). Same split as mt8668.
+  if (irq_phys) {
+    irq_virt = 0;
+  }
+#endif
 
   // Always prefer to use the virtual timer if we have the option to do so.
   // Additionally, always start by using the versions of the timer read which

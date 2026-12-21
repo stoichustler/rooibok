@@ -42,8 +42,7 @@ fuchsia_test_component("zircon_guest_smoke_tests_cmp") {
 fuchsia_test_package("zircon_guest_smoke_tests_pkg") {
   package_name = "zircon-guest-smoke-tests"
   test_components = [ ":zircon_guest_smoke_tests_cmp" ]
-  subpackages =
-      [ "//src/virtualization/bin/guest_manager:zircon_guest_manager" ]
+  subpackages = []
   test_specs = {
     environments = guest_envs
     log_settings = {

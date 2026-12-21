@@ -30,6 +30,8 @@ void HandoffPrep::ArchSummarizeMiscZbiItem(const zbi_header_t& header,
   }
 }
 
+void ArchDropToEl1ForKernelHandoff([[maybe_unused]] const ElfImage& kernel) {}
+
 void HandoffPrep::ArchConstructKernelAddressSpace() {}
 
 void HandoffPrep::ArchDoHandoff(ZirconAbi abi, const ArchPatchInfo& patch_info) {

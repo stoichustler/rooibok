@@ -62,15 +62,34 @@
         {
             protocol: [
                 "fuchsia.kernel.HypervisorResource",
+                "fuchsia.kernel.IrqResource",
+                "fuchsia.kernel.MmioResource",
                 "fuchsia.kernel.VmexResource",
+                "fuchsia.scheduler.deprecated.ProfileProvider",
                 "fuchsia.sysinfo.SysInfo",
                 "fuchsia.sysmem.Allocator",
                 "fuchsia.sysmem2.Allocator",
             ],
         },
         {
+            protocol: "fuchsia.boot.Items",
+            availability: "optional",
+        },
+        {
             protocol: "fuchsia.component.Realm",
             from: "framework",
+        },
+        {
+            directory: "block",
+            rights: [ "r*" ],
+            path: "/block",
+            availability: "optional",
+        },
+        {
+            directory: "data",
+            rights: [ "rw*" ],
+            path: "/data",
+            availability: "optional",
         },
     ],
     offer: [

@@ -24,6 +24,11 @@
 #include <vm/physmap.h>
 #include <vm/pmm.h>
 
+#ifdef __ROOIBOK__
+#include "../../../hypervisor/rooibok/sched.h"
+#include "../../../hypervisor/rooibok/vcpu.h"
+#endif
+
 #include "el2_cpu_state_priv.h"
 #include "vmexit_priv.h"
 
@@ -173,6 +178,9 @@ zx::result<ktl::unique_ptr<Vcpu>> Vcpu::Create(Guest& guest, zx_vaddr_t entry) {
   }
 
   Thread* thread = Thread::Current::Get();
+#ifdef __ROOIBOK__
+  const cpu_num_t pin_cpu = rooibok::PinCurrentCpu();
+#endif
   if (thread->vcpu()) {
     return zx::error(ZX_ERR_BAD_STATE);
   }
@@ -196,15 +204,38 @@ zx::result<ktl::unique_ptr<Vcpu>> Vcpu::Create(Guest& guest, zx_vaddr_t entry) {
 
   vcpu->el2_state_->guest_state.system_state.elr_el2 = entry;
   vcpu->el2_state_->guest_state.system_state.spsr_el2 = kSpsrDaif | kSpsrEl1h;
+#ifdef __ROOIBOK__
+  // ARM SCTLR_EL1 RES1 (nebula SCTLR_EL1_RES). Leave 0 and MRS/ORR/MSR at
+  // MMU-on is missing those bits.
+  vcpu->el2_state_->guest_state.system_state.sctlr_el1 = 0x30d00800;
+#endif
   vcpu->el2_state_->guest_state.vmpidr_el2 = vmpidr_of(*vpid);
   const uint8_t num_lrs = gic_get_num_lrs();
   vcpu->el2_state_->ich_state.num_aprs = num_aprs(gic_get_num_pres());
   vcpu->el2_state_->ich_state.num_lrs = num_lrs;
   vcpu->el2_state_->ich_state.vmcr = gic_default_gich_vmcr();
   vcpu->el2_state_->ich_state.elrsr = (1ul << num_lrs) - 1;
+#ifdef __ROOIBOK__
+  // No TVM/DC: HCR.DC forces SCTLR.M=0, so LK's MMU-on (M only) never takes.
+  // No TWE/TSW: WFE and set/way cache ops must not VM-exit (nebula).
+  // FB + BSU=IS: guest DSB/cache ops broadcast.
+  constexpr uint64_t kHcrFb = 1ull << 9;
+  constexpr uint64_t kHcrBsuIs = 1ull << 10;
+  vcpu->hcr_ = HCR_EL2_VM | HCR_EL2_PTW | HCR_EL2_FMO | HCR_EL2_IMO | HCR_EL2_AMO | HCR_EL2_TWI |
+               HCR_EL2_TSC | HCR_EL2_RW | kHcrFb | kHcrBsuIs;
+#else
   vcpu->hcr_ = HCR_EL2_VM | HCR_EL2_PTW | HCR_EL2_FMO | HCR_EL2_IMO | HCR_EL2_AMO | HCR_EL2_TWI |
                HCR_EL2_TWE | HCR_EL2_TSC | HCR_EL2_TSW | HCR_EL2_TVM | HCR_EL2_RW | HCR_EL2_DC;
+#endif
 
+#ifdef __ROOIBOK__
+  guest.PopulateVcpu(vcpu.get());
+  if (pin_cpu != INVALID_CPU) {
+    if (rooibok::VcpuGroup* group = rooibok::VcpuGroup::Get(pin_cpu); group != nullptr) {
+      vcpu->SetVcpuGroup(group);
+    }
+  }
+#endif
   return zx::ok(ktl::move(vcpu));
 }
 
@@ -236,6 +267,10 @@ Vcpu::~Vcpu() {
     }
   }
 
+#ifdef __ROOIBOK__
+  SetVcpuGroup(nullptr);
+  guest_.ClearVcpu(this);
+#endif
   auto result = guest_.FreeVpid(vpid_);
   ZX_ASSERT(result.is_ok());
 }
@@ -279,9 +314,17 @@ void Vcpu::InterruptCpu() {
 
     // If the VCPU thread is still running, and we have a valid last_cpu_, send
     // the thread's CPU an IPI.
+#ifdef __ROOIBOK__
+    // WFI parks the vCPU thread (THREAD_BLOCKED). Still kick that pCPU so
+    // Wait() can return; THREAD_RUNNING-only misses stop_machine IPIs.
+    if (last_cpu_ != INVALID_CPU) {
+      mp_interrupt(mp_ipi_target::MASK, cpu_num_to_mask(last_cpu_));
+    }
+#else
     if (thread_->state() == THREAD_RUNNING && last_cpu_ != INVALID_CPU) {
       mp_interrupt(mp_ipi_target::MASK, cpu_num_to_mask(last_cpu_));
     }
+#endif
   }
 }
 
@@ -290,6 +333,11 @@ zx::result<> Vcpu::Enter(zx_port_packet_t& packet) {
   if (!ThreadIsOurThread(current_thread)) {
     return zx::error(ZX_ERR_BAD_STATE);
   }
+#ifdef __ROOIBOK__
+  if (!rooibok::CheckPinned()) {
+    return zx::error(ZX_ERR_BAD_STATE);
+  }
+#endif
 
   const ArchVmAspace& arch_aspace = guest_.AddressSpace().arch_aspace();
   uint64_t vttbr = arm64_vttbr(arch_aspace.arch_asid(), arch_aspace.arch_table_phys());
@@ -302,6 +350,11 @@ zx::result<> Vcpu::Enter(zx_port_packet_t& packet) {
     if (status != ZX_OK) {
       return zx::error(status);
     }
+#ifdef __ROOIBOK__
+    if (vcpu_group_ != nullptr) {
+      vcpu_group_->OnResumePre();
+    }
+#endif
     timer_maybe_interrupt(guest_state, &gich_state_);
     gich_maybe_interrupt(&gich_state_, ich_state);
     {
@@ -330,15 +383,28 @@ zx::result<> Vcpu::Enter(zx_port_packet_t& packet) {
       GUEST_STATS_INC(vm_exits);
     }
     gich_state_.TrackAllListRegisters(ich_state);
+#ifdef __ROOIBOK__
+    if (vcpu_group_ != nullptr) {
+      vcpu_group_->MarkNeedSched();
+    }
+#endif
     if (status == ZX_ERR_NEXT) {
       // We received a physical interrupt. Continue execution of the guest.
       ktrace_vcpu_exit(vmexit_interrupt_ktrace_meta(ich_state->misr),
                        guest_state->system_state.elr_el2);
       GUEST_STATS_INC(interrupts);
+#ifdef __ROOIBOK__
+      constexpr uint32_t kSpsrI = 1u << 7;
+      rooibok::YieldOnHostIrq((guest_state->system_state.spsr_el2 & kSpsrI) != 0);
+#endif
       status = ZX_OK;
     } else if (status == ZX_OK) {
       status = vmexit_handler(&hcr_, guest_state, &gich_state_, &guest_.AddressSpace(),
+#ifdef __ROOIBOK__
+                              &guest_.Traps(), &packet, this)
+#else
                               &guest_.Traps(), &packet)
+#endif
                    .status_value();
     } else {
       ktrace_vcpu_exit(VCPU_FAILURE, guest_state->system_state.elr_el2);
@@ -392,3 +458,182 @@ zx_info_vcpu_t Vcpu::GetInfo() const {
   }
   return {};
 }
+
+#ifdef __ROOIBOK__
+void Vcpu::SetVcpuGroup(rooibok::VcpuGroup* group) {
+  if (vcpu_group_ == group) {
+    return;
+  }
+  if (vcpu_group_ != nullptr) {
+    vcpu_group_->Remove(this);
+    vcpu_group_ = nullptr;
+  }
+  if (group != nullptr) {
+    group->Add(this);
+    vcpu_group_ = group;
+    ResetPeriodRuntime();
+  }
+}
+
+void Vcpu::MarkNeedSched() {
+  if (vcpu_group_ != nullptr) {
+    vcpu_group_->MarkNeedSched();
+  }
+}
+
+uint32_t Vcpu::GetSchedStatus() {
+  uint32_t status = 0;
+  GuestState* guest_state = &el2_state_->guest_state;
+
+  if (gich_state_.Pending()) {
+    status |= rooibok::kStatusIrqPending;
+    uint32_t vector = 0;
+    if (gich_state_.Peek(&vector) && vector < 32) {
+      status |= rooibok::kStatusIpiHandling;
+    }
+  }
+
+  constexpr uint32_t kSpsrIf = 0b11 << 6;
+  ExceptionSyndrome syndrome(guest_state->esr_el2);
+  if (syndrome.ec != ExceptionClass::WFI_WFE_INSTRUCTION) {
+    if (guest_state->system_state.spsr_el2 & kSpsrIf) {
+      status |= rooibok::kStatusIrqDisabled;
+    }
+  }
+
+  Thread* thread = nullptr;
+  {
+    Guard<SpinLock, IrqSave> guard{&Thread::get_list_lock()};
+    thread = thread_;
+  }
+  if (thread != nullptr) {
+    const thread_state st = rooibok::State(thread);
+    if (st == THREAD_RUNNING) {
+      status |= rooibok::kStatusRunning;
+    }
+    if (st == THREAD_READY) {
+      status |= rooibok::kStatusReady;
+    }
+  }
+  return status;
+}
+
+uint64_t Vcpu::PeriodRuntime() {
+  Thread* thread = nullptr;
+  {
+    Guard<SpinLock, IrqSave> guard{&Thread::get_list_lock()};
+    thread = thread_;
+  }
+  if (thread == nullptr) {
+    return 0;
+  }
+  const uint64_t now = static_cast<uint64_t>(rooibok::RuntimeNs(thread));
+  return now > last_run_ns_ ? now - last_run_ns_ : 0;
+}
+
+void Vcpu::ResetPeriodRuntime() {
+  Thread* thread = nullptr;
+  {
+    Guard<SpinLock, IrqSave> guard{&Thread::get_list_lock()};
+    thread = thread_;
+  }
+  if (thread == nullptr) {
+    last_run_ns_ = 0;
+    return;
+  }
+  last_run_ns_ = static_cast<uint64_t>(rooibok::RuntimeNs(thread));
+}
+
+void Vcpu::ApplySched(int priority, uint64_t timeslice) {
+  (void)timeslice;
+  Thread* thread = nullptr;
+  {
+    Guard<SpinLock, IrqSave> guard{&Thread::get_list_lock()};
+    thread = thread_;
+  }
+  if (thread != nullptr) {
+    rooibok::ApplyHint(thread, priority);
+  }
+}
+
+uint64_t Vcpu::AddSchedHint(uint64_t extra_remain, uint64_t status) {
+  uint64_t timeslice = budget_;
+  int priority = rooibok::kLowPriority;
+  uint8_t mode = rooibok::kModeNormal;
+  const uint64_t period_runtime = PeriodRuntime();
+  bool overload = (period_runtime + rooibok::kMinTimeSlice) > budget_;
+
+  if (status & rooibok::kStatusRunning) {
+    if (status & (rooibok::kStatusIrqDisabled | rooibok::kStatusIrqPending |
+                  rooibok::kStatusInIrq)) {
+      mode = sched_mode_ > rooibok::kModeIrq ? rooibok::kModeIrq : sched_mode_;
+    } else if (status & rooibok::kStatusPreemptDisabled) {
+      mode = sched_mode_ > rooibok::kModePreemptDisable ? rooibok::kModePreemptDisable
+                                                        : sched_mode_;
+    } else if (status & rooibok::kStatusRtRunning) {
+      mode = sched_mode_ > rooibok::kModeRt ? rooibok::kModeRt : sched_mode_;
+    } else {
+      mode = rooibok::kModeNormal;
+    }
+  } else {
+    if (status & (rooibok::kStatusIrqDisabled | rooibok::kStatusIrqPending |
+                  rooibok::kStatusInIrq)) {
+      mode = sched_mode_ < rooibok::kModeIrq ? rooibok::kModeIrq : sched_mode_;
+    } else if (status & rooibok::kStatusPreemptDisabled) {
+      mode = sched_mode_ < rooibok::kModePreemptDisable ? rooibok::kModePreemptDisable
+                                                        : sched_mode_;
+    } else if (status & rooibok::kStatusRtRunning) {
+      mode = sched_mode_ < rooibok::kModeRt ? rooibok::kModeRt : sched_mode_;
+    } else {
+      mode = rooibok::kModeNormal;
+    }
+  }
+
+  if (overload) {
+    if (extra_remain < rooibok::kMinTimeSlice) {
+      if (sched_mode_ != rooibok::kModeOverload) {
+        ApplySched(rooibok::kLowPriority, budget_);
+        sched_mode_ = rooibok::kModeOverload;
+        return rooibok::kHintReschedule;
+      }
+      return 0;
+    }
+  } else {
+    timeslice = budget_ - period_runtime;
+  }
+
+  if (overload && mode <= rooibok::kModeNormal) {
+    mode = rooibok::kModeOverload;
+  }
+  if (mode == sched_mode_) {
+    return 0;
+  }
+
+  switch (mode) {
+    case rooibok::kModeOverload:
+      priority = rooibok::kLowPriority;
+      break;
+    case rooibok::kModeNormal:
+      priority = rooibok::kNormalPriority;
+      break;
+    case rooibok::kModeRt:
+      timeslice = rooibok::kRtSlice;
+      priority = rooibok::kLooperPriority;
+      break;
+    case rooibok::kModePreemptDisable:
+      timeslice = rooibok::kSpinLockSlice;
+      priority = rooibok::kSpinLockPriority;
+      break;
+    case rooibok::kModeIrq:
+      timeslice = rooibok::kIpiTimeSlice;
+      priority = rooibok::kIrqPriority;
+      break;
+    default:
+      break;
+  }
+
+  ApplySched(priority, timeslice);
+  sched_mode_ = mode;
+  return rooibok::kHintReschedule;
+}
+#endif

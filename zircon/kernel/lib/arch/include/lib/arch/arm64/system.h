@@ -76,6 +76,12 @@ ARCH_ARM64_SYSREG(ArmCurrentEl, "CurrentEL");
 // the stack and only uses scratch registers.
 extern "C" void ArmDropToEl1WithoutEl2Monitor();
 
+#ifdef __ROOIBOK__
+// Same as ArmDropToEl1WithoutEl2Monitor, but leaves VBAR_EL2 alone. Callers
+// must have already installed arm64_el2_init_table (Momentum arm64_elX_to_el1).
+extern "C" void ArmDropToEl1WithEl2Monitor();
+#endif
+
 // This type covers three register formats:
 //  * [arm/sysreg]/sctlr_el1: System Control Register (EL1)
 //  * [arm/sysreg]/sctlr_el2: System Control Register (EL2)

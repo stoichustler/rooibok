@@ -10,6 +10,15 @@
 int main(int argc, char** argv) {
   async::Loop loop(&kAsyncLoopConfigAttachToCurrentThread);
   auto context = sys::ComponentContext::CreateAndServeOutgoingDirectory();
+#ifdef __ROOIBOK__
+  constexpr const char kGuestManagerUos[] = "fuchsia.virtualization.GuestManager.uos";
+  constexpr const char kGuestManagerAibox[] = "fuchsia.virtualization.GuestManager.aibox";
+  GuestManager uos(loop.dispatcher(), context.get(), "/guest_pkg_uos/", "data/guest.cfg",
+                   kGuestManagerUos, "fuchsia.virtualization.GuestLifecycle.uos");
+  GuestManager aibox(loop.dispatcher(), context.get(), "/guest_pkg_aibox/", "data/guest.cfg",
+                     kGuestManagerAibox, "fuchsia.virtualization.GuestLifecycle.aibox");
+#else
   GuestManager manager(loop.dispatcher(), context.get());
+#endif
   return loop.Run();
 }

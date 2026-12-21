@@ -4,38 +4,19 @@
 
 import("//src/virtualization/packages/guest_package.gni")
 
-initrd_image = "initrd.img"
-linux_image = "vmlinuz"
-
-guest_prebuilt("initrd") {
-  source = "//prebuilt/virtualization/packages/rooibok_uos/images/${target_cpu}/${initrd_image}"
-  output = "${target_out_dir}/${initrd_image}"
-}
-
-guest_prebuilt("kernel") {
-  source = "//prebuilt/virtualization/packages/rooibok_uos/images/${target_cpu}/${linux_image}"
-  output = "${target_out_dir}/${linux_image}"
-}
-
+# Kernel comes from GPT `rooibok-uos` (FIT), not a packaged Image.
 guest_package("uos_guest") {
   default_net = false
-  virtio_balloon = true
+  virtio_balloon = false
   virtio_console = true
   virtio_gpu = false
   virtio_mem = false
-  virtio_rng = true
+  virtio_rng = false
   virtio_sound = false
   virtio_sound_input = false
-  virtio_vsock = true
-  cpus = "1"
+  virtio_vsock = false
+  cpus = "2"
   memory = "134217728"
 
-  deps = [
-    ":initrd",
-    ":kernel",
-  ]
-
-  cmdline = "console=hvc0 rw"
-  linux = "${target_out_dir}/${linux_image}"
-  ramdisk = "${target_out_dir}/${initrd_image}"
+  cmdline = "rooibok.guest=uos"
 }

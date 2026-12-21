@@ -29,6 +29,11 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef __ROOIBOK__
+#include "src/rooibok/vmm/bootloader.h"
+#include "src/rooibok/vmm/vcpu.h"
+#include "src/rooibok/vmm/vmid.h"
+#endif
 #include "src/virtualization/bin/vmm/linux.h"
 #include "src/virtualization/bin/vmm/pci.h"
 #include "src/virtualization/bin/vmm/platform_device.h"
@@ -87,6 +92,13 @@ Vmm::~Vmm() {
   // guest has ownership of VCPU threads that may attempt to access various other objects via the
   // guest, and its destructor joins those threads avoiding any use after free problems.
   guest_.reset();
+#ifdef __ROOIBOK__
+  mmio_console_.reset();
+  vmlog_.reset();
+  if (vmlog_store_) {
+    vmlog_store_->Shutdown();
+  }
+#endif
   if (outgoing_) {
     outgoing_->RemovePublicService<Guest>();
   }
@@ -94,6 +106,16 @@ Vmm::~Vmm() {
 
 fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext* context,
                                         async_dispatcher_t* dispatcher) {
+#ifdef __ROOIBOK__
+  if (cfg.has_cmdline() && GuestKindFromCmdline(cfg.cmdline()).has_value()) {
+    if (!cfg.has_kernel_type()) {
+      cfg.set_kernel_type(KernelType::LINUX);
+    }
+    if (!cfg.has_virtio_console()) {
+      cfg.set_virtio_console(true);
+    }
+  }
+#endif
   if (!IsValidConfig(cfg)) {
     return fit::error(GuestError::BAD_CONFIG);
   }
@@ -109,8 +131,52 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     virtio_mem_region_alignment =
         std::max(cfg.virtio_mem_block_size(), cfg.virtio_mem_region_alignment());
   }
+#ifdef __ROOIBOK__
+  std::optional<GuestKind> rooibok_kind;
+  std::optional<GuestRam> ram;
+  if (cfg.has_cmdline()) {
+    rooibok_kind = GuestKindFromCmdline(cfg.cmdline());
+  }
+  zx_status_t status;
+  if (rooibok_kind.has_value()) {
+    ram = GuestDram(*rooibok_kind);
+    if (!ram.has_value()) {
+      FX_LOGS(ERROR) << "host DTB /rooibok has no " << GuestKindName(*rooibok_kind) << " dram";
+      return fit::error(GuestError::GUEST_INITIALIZATION_FAILURE);
+    }
+    std::vector<GuestMemoryRegion> regions;
+    regions.reserve(ram->regions.size());
+    for (const auto& r : ram->regions) {
+      FX_LOGS(INFO) << "Rooibok guest=" << GuestKindName(*rooibok_kind) << " reserved DRAM 0x"
+                    << std::hex << r.base << "+0x" << r.size;
+      regions.push_back({.base = r.base, .size = r.size});
+    }
+    FX_LOGS(INFO) << "InitResvGuestDram begin";
+    status = guest_->InitResvGuestDram(regions);
+    FX_LOGS(INFO) << "InitResvGuestDram done status=" << status;
+    if (status != ZX_OK) {
+      return fit::error(GuestError::GUEST_INITIALIZATION_FAILURE);
+    }
+    if (ram->vcpu_count == 0 || ram->vcpu_count > ::Guest::kMaxVcpus) {
+      FX_LOGS(ERROR) << "host DTB vcpu=" << ram->vcpu_count << " invalid";
+      return fit::error(GuestError::GUEST_INITIALIZATION_FAILURE);
+    }
+    cfg.set_cpus(static_cast<uint8_t>(ram->vcpu_count));
+    if (ram->sched_policy == kSchedPolicyYield) {
+      rooibok::SetCpuBind(ram->pcpu);
+    }
+    status = rooibok::MapVmem(guest_.get(), ram->vmem);
+    if (status != ZX_OK) {
+      return fit::error(GuestError::GUEST_INITIALIZATION_FAILURE);
+    }
+  } else {
+    status =
+        guest_->Init(cfg.guest_memory(), virtio_mem_region_size, virtio_mem_region_alignment);
+  }
+#else
   zx_status_t status =
       guest_->Init(cfg.guest_memory(), virtio_mem_region_size, virtio_mem_region_alignment);
+#endif
   if (status != ZX_OK) {
     return fit::error(GuestError::GUEST_INITIALIZATION_FAILURE);
   }
@@ -118,7 +184,19 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
   // Setup interrupt controller.
   interrupt_controller_ = std::make_unique<InterruptController>(guest_.get());
 #if __aarch64__
+#ifdef __ROOIBOK__
+  if (ram.has_value()) {
+    FX_LOGS(INFO) << "GIC Init cpus=" << static_cast<int>(cfg.cpus()) << " gicd=0x" << std::hex
+                  << kRooibokGicdPhysBase << " gicr=0x" << kRooibokGicrPhysBase;
+    status = interrupt_controller_->Init(cfg.cpus(), kRooibokGicdPhysBase, kRooibokGicrPhysBase);
+  } else {
+    FX_LOGS(INFO) << "GIC Init cpus=" << static_cast<int>(cfg.cpus());
+    status = interrupt_controller_->Init(cfg.cpus());
+  }
+#else
+  FX_LOGS(INFO) << "GIC Init cpus=" << static_cast<int>(cfg.cpus());
   status = interrupt_controller_->Init(cfg.cpus());
+#endif
 #elif __x86_64__
   status = interrupt_controller_->Init();
 #else
@@ -128,6 +206,16 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     FX_PLOGS(ERROR, status) << "Failed to create interrupt controller";
     return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
   }
+#ifdef __ROOIBOK__
+#if __aarch64__
+  if (ram.has_value()) {
+    status = rooibok::BindVmemIrqs(interrupt_controller_.get(), ram->vmem);
+    if (status != ZX_OK) {
+      return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+    }
+  }
+#endif
+#endif
   platform_devices_.push_back(interrupt_controller_.get());
 
   // Setup UARTs.
@@ -135,7 +223,19 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
   FX_CHECK(zx::socket::create(0, &host_serial_socket, &client_serial_socket_) == ZX_OK);
   uart_ = std::make_unique<Uart>(std::move(host_serial_socket));
 #if __aarch64__
+#ifdef __ROOIBOK__
+  if (rooibok_kind.has_value()) {
+    FX_LOGS(INFO) << "UART Init 0x" << std::hex << kRooibokPl011PhysBase;
+    status = uart_->Init(guest_.get(), kRooibokPl011PhysBase);
+    if (status == ZX_OK) {
+      FX_LOGS(INFO) << "UART mapped 0x" << std::hex << kRooibokPl011PhysBase;
+    }
+  } else {
+    status = uart_->Init(guest_.get());
+  }
+#else
   status = uart_->Init(guest_.get());
+#endif
 #elif __x86_64__
   status =
       uart_->Init(guest_.get(), [this](uint32_t irq) { interrupt_controller_->Interrupt(irq); });
@@ -146,9 +246,21 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     FX_PLOGS(ERROR, status) << "Failed to create UART";
     return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
   }
+#ifdef __ROOIBOK__
+#if __aarch64__
+  if (rooibok_kind.has_value()) {
+    vmlog_store_ = std::make_unique<VmlogStore>();
+    vmlog_store_->Initialize(*rooibok_kind);
+    uart_->SetVmlogStore(vmlog_store_.get());
+  }
+#endif
+#endif
   platform_devices_.push_back(uart_.get());
 
 #if __aarch64__
+#ifdef __ROOIBOK__
+  if (!rooibok_kind.has_value()) {
+#endif
   // Setup PL031 RTC.
   pl031_ = std::make_unique<Pl031>();
   status = pl031_->Init(guest_.get());
@@ -157,6 +269,11 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
   }
   platform_devices_.push_back(pl031_.get());
+#ifdef __ROOIBOK__
+  } else {
+    FX_LOGS(INFO) << "skip PL031";
+  }
+#endif
 #elif __x86_64__
   // Setup IO ports.
   io_port_ = std::make_unique<IoPort>();
@@ -170,13 +287,33 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
 #endif
 
   // Setup PCI.
+#ifdef __ROOIBOK__
+  if (rooibok_kind.has_value()) {
+    FX_LOGS(INFO) << "skip PCI ECAM (virtio-mmio console)";
+  } else {
+#endif
   pci_bus_ = std::make_unique<PciBus>(guest_.get(), interrupt_controller_.get());
+  FX_LOGS(INFO) << "PCI Init";
   status = pci_bus_->Init(dispatcher);
   if (status != ZX_OK) {
     FX_PLOGS(ERROR, status) << "Failed to create PCI bus";
     return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
   }
   platform_devices_.push_back(pci_bus_.get());
+#ifdef __ROOIBOK__
+  }
+  if (rooibok_kind.has_value()) {
+    if ((cfg.has_virtio_mem() && cfg.virtio_mem()) ||
+        (cfg.has_virtio_balloon() && cfg.virtio_balloon()) ||
+        (cfg.has_virtio_rng() && cfg.virtio_rng()) ||
+        (cfg.has_virtio_vsock() && cfg.virtio_vsock()) ||
+        (cfg.has_virtio_sound() && cfg.virtio_sound()) ||
+        (cfg.has_block_devices() && !cfg.block_devices().empty())) {
+      FX_LOGS(ERROR) << "rooibok guests use virtio-mmio console only";
+      return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+    }
+  }
+#endif
 
   // Setup mem device.
   if (cfg.has_virtio_mem() && cfg.virtio_mem()) {
@@ -231,20 +368,35 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
 
   // Setup console device.
   if (cfg.has_virtio_console() && cfg.virtio_console()) {
+    zx::socket host_console_socket;
+    FX_CHECK(zx::socket::create(0, &host_console_socket, &client_console_socket_) == ZX_OK);
+#ifdef __ROOIBOK__
+    if (rooibok_kind.has_value()) {
+      FX_LOGS(INFO) << "virtio-mmio console Init";
+      mmio_console_ = std::make_unique<VirtioMmioConsole>(guest_->phys_mem(),
+                                                          interrupt_controller_.get());
+      status = mmio_console_->Init(guest_.get(), std::move(host_console_socket));
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "Failed to start virtio-mmio console";
+        return fit::error(GuestError::DEVICE_START_FAILURE);
+      }
+    } else {
+#endif
+    FX_LOGS(INFO) << "virtio-console Init";
     console_ = std::make_unique<VirtioConsole>(guest_->phys_mem());
     status = pci_bus_->Connect(console_->pci_device(), dispatcher);
     if (status != ZX_OK) {
       FX_PLOGS(ERROR, status) << "Failed to connect console device";
       return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
     }
-
-    zx::socket host_console_socket;
-    FX_CHECK(zx::socket::create(0, &host_console_socket, &client_console_socket_) == ZX_OK);
     status = console_->Start(guest_->object(), std::move(host_console_socket), context, dispatcher);
     if (status != ZX_OK) {
       FX_PLOGS(ERROR, status) << "Failed to start console device";
       return fit::error(GuestError::DEVICE_START_FAILURE);
     }
+#ifdef __ROOIBOK__
+    }
+#endif
   }
 
   if (cfg.has_virtio_gpu() && cfg.virtio_gpu()) {
@@ -298,6 +450,43 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     }
   }
 
+#ifdef __ROOIBOK__
+  // FIT load uses the host DRAM mapping, including the last 1 MiB that
+  // Vmlog::Initialize unmaps. Load first.
+  if (rooibok_kind.has_value()) {
+    FX_LOGS(INFO) << "load FIT";
+    status = setup_bootloader(&cfg, guest_->phys_mem(), dev_mem, guest_->memory_regions(),
+                              platform_devices_, &entry_, &boot_ptr_);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "Failed to load kernel";
+      return fit::error(GuestError::KERNEL_LOAD_FAILURE);
+    }
+    FX_LOGS(INFO) << "FIT ready guest_ip=0x" << std::hex << entry_ << " dtb=0x" << boot_ptr_;
+  }
+  if (cfg.has_cmdline()) {
+    if (auto kind = GuestKindFromCmdline(cfg.cmdline()); kind.has_value()) {
+      FX_LOGS(INFO) << "create Vmlog BE";
+      vmlog_ = std::make_unique<Vmlog>(*kind, vmlog_store_.get());
+      status = vmlog_->Initialize(guest_.get());
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "Failed to initialize vmlog";
+        return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+      }
+      status = vmlog_->Start();
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "Failed to start vmlog";
+        return fit::error(GuestError::DEVICE_START_FAILURE);
+      }
+      guest_->set_vmlog_notify([this]() {
+        if (vmlog_) {
+          vmlog_->Notify();
+        }
+      });
+      platform_devices_.push_back(vmlog_.get());
+    }
+  }
+#endif
+
 #if __x86_64__
   if (auto result = CreatePageTable(guest_->phys_mem()); result.is_error()) {
     FX_PLOGS(ERROR, result.status_value()) << "Failed to create page table";
@@ -341,6 +530,11 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
                             platform_devices_, &entry_, &boot_ptr_);
       break;
     case fuchsia::virtualization::KernelType::LINUX:
+#ifdef __ROOIBOK__
+      if (rooibok_kind.has_value()) {
+        break;
+      }
+#endif
       status = setup_linux(&cfg, guest_->phys_mem(), dev_mem, guest_->memory_regions(),
                            platform_devices_, &entry_, &boot_ptr_);
       break;
@@ -361,6 +555,9 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
 fit::result<GuestError> Vmm::StartPrimaryVcpu(
     fit::function<void(fit::result<GuestError>)> stop_callback) {
   guest_->set_stop_callback(std::move(stop_callback));
+#ifdef __ROOIBOK__
+  FX_LOGS(INFO) << "Start VCPU-0 ip=0x" << std::hex << entry_ << " x0=0x" << boot_ptr_;
+#endif
   zx_status_t status = guest_->StartVcpu(/*id=*/0, entry_, boot_ptr_);
   if (status != ZX_OK) {
     FX_PLOGS(ERROR, status) << "Failed to start VCPU-0";
@@ -391,6 +588,12 @@ void Vmm::GetSerial(GetSerialCallback callback) {
 }
 
 void Vmm::GetConsole(GetConsoleCallback callback) {
+#ifdef __ROOIBOK__
+  if (mmio_console_) {
+    callback(fpromise::ok(DuplicateSocket(client_console_socket_)));
+    return;
+  }
+#endif
   if (console_) {
     FX_CHECK(client_serial_socket_.is_valid());
     callback(fpromise::ok(DuplicateSocket(client_console_socket_)));

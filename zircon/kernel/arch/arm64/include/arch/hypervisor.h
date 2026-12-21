@@ -20,6 +20,12 @@
 #include <kernel/event.h>
 #include <kernel/spinlock.h>
 #include <ktl/unique_ptr.h>
+#ifdef __ROOIBOK__
+#include <fbl/intrusive_double_list.h>
+namespace rooibok {
+class VcpuGroup;
+}
+#endif
 
 static constexpr uint8_t kNumGroups = 2;
 // See CoreLink GIC-400, Section 2.3.2 PPIs.
@@ -34,6 +40,7 @@ constexpr size_t kMaxGuestVcpus = 8;
 
 typedef struct zx_port_packet zx_port_packet_t;
 class PortDispatcher;
+class Vcpu;
 enum class InterruptState : uint8_t;
 
 // Represents a guest within the hypervisor.
@@ -57,11 +64,21 @@ class Guest {
   zx::result<uint16_t> AllocVpid() { return vpid_allocator_.TryAlloc(); }
   zx::result<> FreeVpid(uint16_t id) { return vpid_allocator_.Free(id); }
 
+#ifdef __ROOIBOK__
+  void PopulateVcpu(Vcpu* vcpu);
+  void ClearVcpu(Vcpu* vcpu);
+  Vcpu* GetVcpuFromId(uint8_t id);
+  uint8_t vmid() const { return static_cast<uint8_t>(vmid_ % 6); }
+#endif
+
  private:
   uint16_t vmid_;
   hypervisor::GuestPhysicalAspace gpa_;
   hypervisor::TrapMap traps_;
   id_allocator::IdAllocator<uint16_t, kMaxGuestVcpus> vpid_allocator_;
+#ifdef __ROOIBOK__
+  Vcpu* vcpus_[kMaxGuestVcpus] = {};
+#endif
 
   explicit Guest(uint16_t vmid);
 };
@@ -73,6 +90,9 @@ class GichState {
 
   bool Pending() { return interrupt_tracker_.Pending(); }
   bool Pop(uint32_t* vector) { return interrupt_tracker_.Pop(vector); }
+#ifdef __ROOIBOK__
+  bool Peek(uint32_t* vector) { return interrupt_tracker_.Peek(vector); }
+#endif
   void Track(uint32_t vector) { interrupt_tracker_.Track(vector); }
   void Interrupt(uint32_t vector) { interrupt_tracker_.Interrupt(vector); }
   void Cancel() { interrupt_tracker_.Cancel(); }
@@ -102,7 +122,11 @@ class AutoGich {
 };
 
 // Represents a virtual CPU within a guest.
-class Vcpu {
+class Vcpu
+#ifdef __ROOIBOK__
+    : public fbl::DoublyLinkedListable<Vcpu*>
+#endif
+{
  public:
   static zx::result<ktl::unique_ptr<Vcpu>> Create(Guest& guest, zx_vaddr_t entry);
   ~Vcpu();
@@ -120,6 +144,20 @@ class Vcpu {
   zx::result<> WriteState(const zx_vcpu_io_t& io_state) { return zx::error(ZX_ERR_INVALID_ARGS); }
 
   zx_info_vcpu_t GetInfo() const;
+
+#ifdef __ROOIBOK__
+  Guest& guest() { return guest_; }
+  uint8_t id() const { return static_cast<uint8_t>(vpid_ - 1); }
+  uint64_t budget() const { return budget_; }
+  uint32_t GetSchedStatus();
+  uint64_t PeriodRuntime();
+  void ResetPeriodRuntime();
+  void ApplySched(int priority, uint64_t timeslice);
+  uint64_t AddSchedHint(uint64_t extra_remain, uint64_t status);
+  void SetVcpuGroup(class rooibok::VcpuGroup* group);
+  class rooibok::VcpuGroup* GetVcpuGroup() { return vcpu_group_; }
+  void MarkNeedSched();
+#endif
 
  private:
   Vcpu(Guest& guest, uint16_t vpid, Thread* thread);
@@ -151,6 +189,12 @@ class Vcpu {
   hypervisor::PagePtr<El2State> el2_state_;
   GichState gich_state_;
   uint64_t hcr_;
+#ifdef __ROOIBOK__
+  class rooibok::VcpuGroup* vcpu_group_ = nullptr;
+  uint64_t budget_ = ZX_MSEC(4);
+  uint8_t sched_mode_ = 1;  // kModeNormal
+  uint64_t last_run_ns_ = 0;
+#endif
 };
 
 #endif  // ZIRCON_KERNEL_ARCH_ARM64_INCLUDE_ARCH_HYPERVISOR_H_

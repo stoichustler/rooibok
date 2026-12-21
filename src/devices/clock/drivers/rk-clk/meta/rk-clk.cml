@@ -1,0 +1,39 @@
+// Copyright 2026 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+{
+    include: [
+        "inspect/client.shard.cml",
+        "syslog/client.shard.cml",
+    ],
+    program: {
+        runner: "driver",
+        binary: "driver/rk-clk.so",
+        bind: "meta/bind/rk-clk.bindbc",
+        colocate: "true",
+        default_dispatcher_opts: [ "allow_sync_calls" ],
+        fallback: "false",
+    },
+    capabilities: [
+        { service: "fuchsia.hardware.clockimpl.Service" },
+        { service: "fuchsia.hardware.clockimpl.ClockIdsMetadata" },
+        { service: "fuchsia.hardware.clockimpl.InitMetadata" },
+    ],
+    use: [
+        { service: "fuchsia.hardware.platform.device.Service" },
+    ],
+    expose: [
+        {
+            service: "fuchsia.hardware.clockimpl.Service",
+            from: "self",
+        },
+        {
+            service: "fuchsia.hardware.clockimpl.ClockIdsMetadata",
+            from: "self",
+        },
+        {
+            service: "fuchsia.hardware.clockimpl.InitMetadata",
+            from: "self",
+        },
+    ],
+}

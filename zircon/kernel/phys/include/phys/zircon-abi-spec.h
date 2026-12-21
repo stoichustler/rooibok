@@ -110,6 +110,12 @@ struct ZirconAbiSpec {
   // what GDB's `add-symbol-file` needs to be fed.
   PhysHandoffKernelImagePtr<const ktl::byte> text_start;
 
+#if defined(__aarch64__)
+  // Relocated VA of arm64_el2_init_table. Physboot converts this to PA for
+  // VBAR_EL2 before dropping (MMU off at EL2 uses physical vectors).
+  PhysHandoffKernelImagePtr<const ktl::byte> el2_init_table;
+#endif
+
   // If set, this overrides the kernel.bypass-debuglog boot option to always on
   // even if omitted or specified in the negative on the kernel command line.
   // We need to preserve the compile time switch (ENABLE_KERNEL_LL_DEBUG), even

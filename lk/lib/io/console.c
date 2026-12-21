@@ -35,9 +35,7 @@ cbuf_t console_input_cbuf;
 static uint8_t console_cbuf_buf[CONSOLE_BUF_LEN];
 #endif // CONSOLE_HAS_INPUT_BUFFER
 
-#if LK_VBOOT
-#define LK_LOG_PREFIX "[VEE] "
-#elif LK_BOOTLOADER
+#if LK_BOOTLOADER
 #define LK_LOG_PREFIX "[HEE] "
 #elif LK_TRUSTY_TEE
 #define LK_LOG_PREFIX "[TEE] "

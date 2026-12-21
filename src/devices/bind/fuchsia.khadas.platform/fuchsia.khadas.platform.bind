@@ -12,6 +12,7 @@ extend uint fuchsia.BIND_PLATFORM_DEV_PID {
   VIM2 = 0x02,
   VIM2_MACHINA = 0x3EA,
   VIM3 = 0x03,
+  KEDGE2 = 0x04,
   VIM3_MCU = 0x05,
   VIM2_THERMAL = 0x06,
 };
@@ -20,4 +21,6 @@ extend uint fuchsia.BIND_PLATFORM_DEV_DID {
   VIM_DISPLAY = 0x01,
   VIM3_MCU = 0x05,
   VIM2_THERMAL = 0x06,
+  RK_SDHCI = 0x10,
+  RK_CLK = 0x11,
 };

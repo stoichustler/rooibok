@@ -103,6 +103,10 @@ void RelocateElfKernel(ElfImage& kernel) {
 
   RelocateElfKernel(kernel);
 
+  // EL2 cannot walk kernel high VAs (no TTBR1). Drop now that the kernel
+  // image exists so VBAR_EL2 can point at arm64_el2_init_table.
+  ArchDropToEl1ForKernelHandoff(kernel);
+
   // When verbose, also log the kernel as being another module with the same
   // segments at their physical addresses too so code that runs at the physical
   // address (e.g. secondary CPU startup) can also be symbolized.

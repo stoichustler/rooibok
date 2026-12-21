@@ -45,16 +45,18 @@ hcrx_bits .req x11
   cmp scratch, CURRENT_EL_EL_FIELD(1)
   beq .Ltarget
   cmp scratch, CURRENT_EL_EL_FIELD(2)
-  beq .Lconfigure_el2
+  beq .Lclear_vbar
   // Otherwise, we are in EL3.
   //
   // Throw a fatal exception for now; support will be added for this case when
   // it can be developed against hardware that drops us there.
   udf #0
 
-.Lconfigure_el2:
+.Lclear_vbar:
   // Clear the vector table for EL2.
   msr vbar_el2, xzr
+
+.Lconfigure_el2:
 
   // Check for FEAT_HCX.
   mrs_tst id_aa64mmfr1_el1, #ID_AA64MMFR1_EL1_HCX
@@ -161,3 +163,23 @@ hcrx_bits .req x11
   ret
   speculation_postfence
 .end_function
+
+#ifdef __ROOIBOK__
+// Drop to EL1 without clearing VBAR_EL2. The EL2 init table must already be
+// installed (Momentum: adr_global arm64_el2_init_table; msr vbar_el2).
+.function ArmDropToEl1WithEl2Monitor, global
+  mrs scratch, CurrentEL
+  cmp scratch, CURRENT_EL_EL_FIELD(1)
+  beq .Ltarget
+  cmp scratch, CURRENT_EL_EL_FIELD(2)
+  bne .Lel2_with_bad_el
+  // MMU off at EL2 so VBAR_EL2 is a physical address (Momentum INIT_SCTLR_EL2).
+  mrs sysreg_scratch, sctlr_el2
+  bic sysreg_scratch, sysreg_scratch, #1
+  msr sctlr_el2, sysreg_scratch
+  isb
+  b .Lconfigure_el2
+.Lel2_with_bad_el:
+  udf #0
+.end_function
+#endif

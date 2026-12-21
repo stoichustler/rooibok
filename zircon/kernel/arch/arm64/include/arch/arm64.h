@@ -71,6 +71,9 @@ void arm64_uspace_entry(iframe_t* iframe, vaddr_t kstack) __NO_RETURN;
 extern arch::AsmLabel arm64_el1_exception;
 extern arch::AsmLabel arm64_el1_exception_smccc11_workaround;
 extern arch::AsmLabel arm64_el1_exception_smccc10_workaround;
+#ifdef __ROOIBOK__
+extern arch::AsmLabel arm64_el2_init_table;
+#endif
 
 void arm64_sync_exception(iframe_t* iframe, uint exception_flags, uint32_t esr);
 
@@ -86,9 +89,14 @@ void arm64_fpu_save_state(Thread* t);
 void arm64_fpu_restore_state(Thread* t);
 bool arm64_fpu_is_enabled();
 
+#ifdef __ROOIBOK__
+// EL at reset, from phys handoff. Guest::Create requires >= 2.
+uint64_t arm64_get_boot_el();
+#else
 // TODO(https://fxbug.dev/393619961): Identically 1 today, but should one day
 // be dynamic.
 constexpr uint64_t arm64_get_boot_el() { return 1; }
+#endif
 
 // Called during clock selection (if it is called at all) before secondary CPUs
 // have started.

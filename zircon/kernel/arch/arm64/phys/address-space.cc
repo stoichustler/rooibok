@@ -132,6 +132,16 @@ void AddressSpace::ArchInstall() const {
       return EnablePagingForEl<arch::ArmTcrEl1, arch::ArmSctlrEl1, arch::ArmTtbr0El1,
                                arch::ArmTtbr1El1, arch::ArmMairEl1>(*this);
     case 2:
+#ifdef __ROOIBOK__
+      // Phys stays at EL2 (identity via TTBR0_EL2). Also program EL1 TTBR0/TTBR1
+      // now so ArchDoHandoff can drop and jump to the kernel high VA.
+      if (!arch::ArmSctlrEl1::Read().m()) {
+        // EnablePagingForEl requires SCTLR.C clear; firmware may have left it set.
+        arch::ArmSctlrEl1::Modify([](auto& r) { r.set_c(false); });
+        EnablePagingForEl<arch::ArmTcrEl1, arch::ArmSctlrEl1, arch::ArmTtbr0El1,
+                          arch::ArmTtbr1El1, arch::ArmMairEl1>(*this);
+      }
+#endif
       return EnablePagingForEl<arch::ArmTcrEl2, arch::ArmSctlrEl2, arch::ArmTtbr0El2,
                                /*Ttbr1Reg=*/void, arch::ArmMairEl2>(*this);
     default:

@@ -4,6 +4,9 @@
 // license that can be found in the LICENSE file or at
 // https://opensource.org/licenses/MIT
 
+#include <inttypes.h>
+#include <lib/arch/arm64/system.h>
+#include <lib/arch/intrin.h>
 #include <lib/boot-options/boot-options.h>
 #include <lib/code-patching/code-patches.h>
 #include <lib/zbi-format/driver-config.h>
@@ -16,9 +19,11 @@
 #include <ktl/variant.h>
 #include <phys/arch/arch-handoff.h>
 #include <phys/arch/arch-phys-info.h>
+#include <phys/elf-image.h>
 #include <phys/handoff.h>
 #include <phys/main.h>
 #include <phys/stdio.h>
+#include <phys/zircon-abi-spec.h>
 
 #include "handoff-prep.h"
 #include "smccc.h"
@@ -231,6 +236,26 @@ void HandoffPrep::ArchSummarizeMiscZbiItem(const zbi_header_t& header,
   }
 }
 
+void ArchDropToEl1ForKernelHandoff(const ElfImage& kernel) {
+#ifdef __ROOIBOK__
+  if (arch::ArmCurrentEl::Read().el() < 2) {
+    return;
+  }
+  const auto* abi = kernel.ImageEntry<const ZirconAbiSpec>();
+  const uintptr_t va = abi ? abi->el2_init_table.address() : 0;
+  if (va != 0) {
+    const uintptr_t pa = kernel.physical_load_address() + (va - kernel.load_address());
+    debugf("%s: EL2 -> EL1, VBAR_EL2=%#" PRIxPTR "\n", ProgramName(), pa);
+    arch::ArmVbarEl2::Write(pa);
+    __isb(ARM_MB_SY);
+    arch::ArmDropToEl1WithEl2Monitor();
+  } else {
+    debugf("%s: EL2 -> EL1, no EL2 init table\n", ProgramName());
+    arch::ArmDropToEl1WithoutEl2Monitor();
+  }
+#endif
+}
+
 void HandoffPrep::ArchConstructKernelAddressSpace() {}
 
 void HandoffPrep::ArchDoHandoff(ZirconAbi abi, const ArchPatchInfo& patch_info) {
@@ -238,6 +263,12 @@ void HandoffPrep::ArchDoHandoff(ZirconAbi abi, const ArchPatchInfo& patch_info) 
   ArchPhysHandoff& arch_handoff = handoff_->arch_handoff;
 
   arch_handoff.alternate_vbar = patch_info.alternate_vbar;
+
+#ifdef __ROOIBOK__
+  if (gArchPhysInfo) {
+    arch_handoff.boot_el = gArchPhysInfo->boot_el;
+  }
+#endif
 
   __asm__ volatile(
       // We want the kernel's main to be at the root of the call stack, so

@@ -71,7 +71,6 @@ const void *get_fdt(void) {
 }
 
 void platform_early_init(void) {
-#ifndef VBOOT_AUTORUN
     const struct dwc8250_config uart_config = {
         .base = UART2_BASE,
         .irq = UART2_IRQ,
@@ -79,9 +78,7 @@ void platform_early_init(void) {
         .reg_style = DWC8250_REG_32,
     };
 
-    /* Guest vboot has no UART2 map; HEE owns the console. */
     dwc8250_init_early(0, &uart_config);
-#endif
     arm_generic_timer_init(ARM_GENERIC_TIMER_VIRTUAL_INT, COUNTER_FREQUENCY);
 
     {
@@ -108,12 +105,10 @@ void platform_postvm_init(uint level) {
 LK_INIT_HOOK(platform_postvm_init, platform_postvm_init, LK_INIT_LEVEL_VM);
 
 void platform_init(void) {
-#ifndef VBOOT_AUTORUN
     dwc8250_init(0);
     if (rk_mmc_init() != NO_ERROR) {
         dprintf(INFO, "rockchip: eMMC not ready (SPL may not have left it on)\n");
     }
-#endif
 #if WITH_SMP
     if (fdt) {
         fdtwalk_setup_cpus_arm(fdt);

@@ -12,6 +12,9 @@
 #include <lib/zbitl/image.h>
 #include <stdio.h>
 
+#ifdef __ROOIBOK__
+#include "src/rooibok/vmm/vmlog.h"
+#endif
 #include "src/virtualization/bin/vmm/guest.h"
 #include "src/virtualization/bin/vmm/zbi.h"
 
@@ -44,8 +47,22 @@ constexpr uint16_t kPl011FlagRegisterTxFifoEmpty = 1u << 7;
 Pl011::Pl011(zx::socket socket) : socket_(std::move(socket)) {}
 
 zx_status_t Pl011::Init(Guest* guest) {
+#ifdef __ROOIBOK__
+  phys_base_ = kPl011PhysBase;
+#endif
   return guest->CreateMapping(TrapType::MMIO_SYNC, kPl011PhysBase, kPl011Size, 0, this);
 }
+
+#ifdef __ROOIBOK__
+zx_status_t Pl011::Init(Guest* guest, uint64_t phys_base) {
+  phys_base_ = phys_base;
+  zx_status_t status = guest->CreateMapping(TrapType::MMIO_SYNC, phys_base, kPl011Size, 0, this);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "PL011 trap 0x" << std::hex << phys_base;
+  }
+  return status;
+}
+#endif
 
 zx_status_t Pl011::Read(uint64_t addr, IoValue* value) {
   switch (static_cast<Pl011Register>(addr)) {
@@ -68,8 +85,13 @@ zx_status_t Pl011::Read(uint64_t addr, IoValue* value) {
       return ZX_OK;
     }
     default:
+#ifdef __ROOIBOK__
+      value->u16 = 0;
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled PL011 address read 0x" << std::hex << addr;
       return ZX_ERR_IO;
+#endif
   }
 }
 
@@ -95,17 +117,26 @@ zx_status_t Pl011::Write(uint64_t addr, const IoValue& value) {
     case Pl011Register::IMSC:
       return ZX_OK;
     default:
+#ifdef __ROOIBOK__
+      return ZX_OK;
+#else
       FX_LOGS(ERROR) << "Unhandled PL011 address write 0x" << std::hex << addr;
       return ZX_ERR_IO;
+#endif
   }
 }
 
 void Pl011::Print(uint8_t ch) {
   std::lock_guard<std::mutex> lock(mutex_);
   tx_buffer_[tx_offset_++] = ch;
-  if (tx_offset_ < kBufferSize && ch != '\r') {
+  if (tx_offset_ < kBufferSize && ch != '\r' && ch != '\n') {
     return;
   }
+#ifdef __ROOIBOK__
+  if (store_) {
+    store_->WriteLog(reinterpret_cast<const char*>(tx_buffer_), tx_offset_);
+  }
+#endif
   size_t actual;
   zx_status_t status = socket_.write(0, tx_buffer_, tx_offset_, &actual);
   if (status != ZX_OK || actual != tx_offset_) {
@@ -115,8 +146,13 @@ void Pl011::Print(uint8_t ch) {
 }
 
 zx_status_t Pl011::ConfigureZbi(cpp20::span<std::byte> zbi) const {
+#ifdef __ROOIBOK__
+  const uint64_t mmio_phys = phys_base_ != 0 ? phys_base_ : kPl011PhysBase;
+#else
+  const uint64_t mmio_phys = kPl011PhysBase;
+#endif
   zbi_dcfg_simple_t zbi_uart = {
-      .mmio_phys = kPl011PhysBase,
+      .mmio_phys = mmio_phys,
       .irq = 111,
   };
   zbitl::Image image(zbi);
@@ -129,7 +165,12 @@ zx_status_t Pl011::ConfigureZbi(cpp20::span<std::byte> zbi) const {
 }
 
 zx_status_t Pl011::ConfigureDtb(void* dtb) const {
-  uint64_t reg_val[2] = {htobe64(kPl011PhysBase), htobe64(kPl011Size)};
+#ifdef __ROOIBOK__
+  const uint64_t mmio_phys = phys_base_ != 0 ? phys_base_ : kPl011PhysBase;
+#else
+  const uint64_t mmio_phys = kPl011PhysBase;
+#endif
+  uint64_t reg_val[2] = {htobe64(mmio_phys), htobe64(kPl011Size)};
   int node_off = fdt_node_offset_by_prop_value(dtb, -1, "reg", reg_val, sizeof(reg_val));
   if (node_off < 0) {
     FX_LOGS(ERROR) << "Failed to find PL011 in DTB";

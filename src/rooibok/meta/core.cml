@@ -1,0 +1,24 @@
+// Copyright 2026 The Fuchsia Authors.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+// Minimal /core for Rooibok. The rooibok_vmm shard adds the VMM.
+{
+    include: [
+        "inspect/offer.shard.cml",
+        "syslog/offer.shard.cml",
+    ],
+    capabilities: [
+        { dictionary: "toolbox" },
+    ],
+    expose: [
+        {
+            dictionary: "toolbox",
+            from: "self",
+        },
+        {
+            protocol: "fuchsia.component.Binder",
+            from: "framework",
+        },
+    ],
+}

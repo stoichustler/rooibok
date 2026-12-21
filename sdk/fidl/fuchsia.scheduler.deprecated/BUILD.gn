@@ -20,5 +20,8 @@ fidl("fuchsia.scheduler.deprecated") {
     # Needed by the RoleManager, which implements this protocol, and its tests.
     "//src/zircon/bin/role_manager:*",
     "//src/zircon/bin/role_manager/tests/profile:*",
+
+    # VMM pins vCPU threads with GetCpuAffinityProfile.
+    "//src/virtualization/bin/vmm:*",
   ]
 }

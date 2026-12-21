@@ -1130,7 +1130,9 @@ impl ImageAssemblyConfigBuilder {
                 .context("Adding shell commands package to base")?;
         }
 
-        if !bootfs_shell_commands.is_empty() {
+        // console.shard.cml always has fuchsia-boot:///boot-shell-commands.
+        // Emit the package even with no trampolines so that child resolves.
+        if !bootfs_shell_commands.is_empty() || packages.has_bootfs_package("console-launcher") {
             let mut shell_commands_builder = ShellCommandsBuilder::new_bootfs();
             shell_commands_builder.add_bootfs_shell_commands(bootfs_shell_commands);
             let manifest_path = shell_commands_builder
@@ -1256,6 +1258,12 @@ impl Packages {
     /// Returns true if there are any packages destined for BlobFS.
     fn has_blobs(&self) -> bool {
         self.inner.iter().any(|(d, _)| matches!(d, PackageSetDestination::Blob(_)))
+    }
+
+    fn has_bootfs_package(&self, name: &str) -> bool {
+        self.inner
+            .values()
+            .any(|e| e.package_set == PackageSet::Bootfs && e.manifest.name().as_ref() == name)
     }
 
     /// Returns a sorted list of the package manifests for a given package set.

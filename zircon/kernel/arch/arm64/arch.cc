@@ -354,12 +354,23 @@ void arm64_cpu_early_init() {
 
 }  // anonymous namespace
 
+#ifdef __ROOIBOK__
+namespace {
+uint64_t g_arm64_boot_el = 1;
+}  // namespace
+
+uint64_t arm64_get_boot_el() { return g_arm64_boot_el; }
+#endif
+
 void arch_early_init() {
   // Collect the setting that physboot determined.  arch_late_init_percpu()
   // will call arm64_select_vbar to use it later, when gPhysHandoff may no
   // longer be available.
   DEBUG_ASSERT(gPhysHandoff != nullptr);
   gAlternateVbar = gPhysHandoff->arch_handoff.alternate_vbar;
+#ifdef __ROOIBOK__
+  g_arm64_boot_el = gPhysHandoff->arch_handoff.boot_el;
+#endif
 
   // put the cpu in a working state and read the feature flags
   arm64_cpu_early_init();

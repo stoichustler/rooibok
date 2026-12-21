@@ -4,62 +4,31 @@
 
 use guest_cli_args::*;
 
-mod vsh;
-
-#[fuchsia::main(logging_tags = ["rooibok"])]
+#[fuchsia::main(logging_tags = ["rbk"])]
 async fn main() -> Result<(), anyhow::Error> {
     let options: GuestOptions = argh::from_env();
     let services = guest_cli::platform::FuchsiaPlatformServices::new();
 
     match options.nested {
-        SubCommands::Attach(attach_args) => {
-            let output = guest_cli::attach::handle_attach(&services, &attach_args).await?;
+        SubCommands::Kick(kick_args) => {
+            let output = guest_cli::launch::handle_launch(&services, &kick_args).await;
+            if output != guest_cli::launch::LaunchResult::LaunchCompleted {
+                println!("{}", output);
+            }
+            Ok(())
+        }
+        SubCommands::Info(info_args) => {
+            let output = guest_cli::list::handle_list(&services, &info_args).await?;
             println!("{}", output);
             Ok(())
         }
-        SubCommands::Launch(launch_args) => {
-            let output = guest_cli::launch::handle_launch(&services, &launch_args).await;
+        SubCommands::Vcon(vcon_args) => {
+            let output = guest_cli::attach::handle_attach(&services, &vcon_args).await?;
             println!("{}", output);
             Ok(())
         }
-        SubCommands::Stop(stop_args) => {
-            let output = guest_cli::stop::handle_stop(&services, &stop_args).await?;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::Balloon(balloon_args) => {
-            let output = guest_cli::balloon::handle_balloon(&services, &balloon_args).await;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::List(list_args) => {
-            let output = guest_cli::list::handle_list(&services, &list_args).await?;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::Wipe(wipe_args) => {
-            let output = guest_cli::wipe::handle_wipe(&services, &wipe_args).await?;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::VsockPerf(vsockperf_args) => {
-            #[allow(clippy::large_futures)]
-            let output = guest_cli::vsockperf::handle_vsockperf(&services, &vsockperf_args).await?;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::Socat(socat_args) => {
-            let output = guest_cli::socat::handle_socat(&services, &socat_args).await;
-            println!("{}", output);
-            Ok(())
-        }
-        SubCommands::Vsh(vsh_args) => {
-            vsh::handle_vsh(&services, vsh_args.port, vsh_args.container, vsh_args.args)
-                .await
-                .map(|exit_code| std::process::exit(exit_code))
-        }
-        SubCommands::Mem(mem_args) => {
-            let output = guest_cli::mem::handle_mem(&services, mem_args).await?;
+        SubCommands::Halt(halt_args) => {
+            let output = guest_cli::stop::handle_stop(&services, &halt_args).await?;
             println!("{}", output);
             Ok(())
         }

@@ -150,17 +150,17 @@ movk \reg, #(((\literal) >> 48) & 0xffff), lsl #48
     sub     \new_ptr, \new_ptr, \phys_offset
     sub     \new_ptr_end, \new_ptr_end, \phys_offset
 
-    /* clean and invalidate new page */
-    mov     x0, \new_ptr
-    mov     x1, #(1 << \size_shift)
-    bl      arch_clean_invalidate_cache_range
-
     /* clear page */
     mov     \tmp, \new_ptr
 .Lcalloc_bootmem_aligned_clear_loop\@:
     stp     xzr, xzr, [\tmp], #16
     cmp     \tmp, \new_ptr_end
     b.lo    .Lcalloc_bootmem_aligned_clear_loop\@
+
+    /* Push zeros to PoC so MMU-on table walks cannot see stale cache. */
+    mov     x0, \new_ptr
+    mov     x1, #(1 << \size_shift)
+    bl      arch_clean_invalidate_cache_range
 .endm
 
 /* Set fault handler for next instruction */

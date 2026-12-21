@@ -1,0 +1,7 @@
+{
+  "scope": "product",
+  "profiles": {
+    "fuchsia.devices.sdhci.irq": { "capacity": "125us", "deadline": "1ms", "period": "1ms" },
+    "fuchsia.devices.block.drivers.sdmmc.worker": { "capacity": "1ms", "deadline": "2ms", "period": "2ms" },
+  },
+}

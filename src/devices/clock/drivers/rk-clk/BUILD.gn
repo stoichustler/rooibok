@@ -1,0 +1,57 @@
+# Copyright 2026 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+assert(target_cpu == "arm64", "The rk-clk driver is only valid on arm64.")
+
+import("//build/bind/bind.gni")
+import("//build/drivers.gni")
+
+driver_bind_rules("rk-clk-bind") {
+  rules = "meta/rk-clk.bind"
+  bind_output = "rk-clk.bindbc"
+  tests = "meta/rk-clk-bind-test.json"
+  deps = [
+    "//src/devices/bind/fuchsia.khadas.platform",
+    "//src/devices/bind/fuchsia.platform",
+  ]
+}
+
+fuchsia_cc_driver("rk-clk-driver") {
+  output_name = "rk-clk"
+  configs += [
+    "//build/config:all_source",
+    "//build/config/fuchsia:enable_zircon_asserts",
+  ]
+  sources = [ "rk-clk.cc" ]
+  deps = [
+    ":rk-clk-bind",
+    "//sdk/fidl/fuchsia.hardware.clockimpl:fuchsia.hardware.clockimpl_cpp",
+    "//sdk/fidl/fuchsia.hardware.platform.device:fuchsia.hardware.platform.device_cpp",
+    "//sdk/lib/driver/component/cpp",
+    "//sdk/lib/driver/metadata/cpp",
+    "//sdk/lib/driver/mmio/cpp",
+    "//sdk/lib/driver/platform-device/cpp",
+    "//src/devices/lib/driver:driver_runtime",
+  ]
+}
+
+fuchsia_driver_component("rk-clk") {
+  component_name = "rk-clk"
+  deps = [
+    ":rk-clk-bind",
+    ":rk-clk-driver",
+  ]
+  info = "meta/rk-clk-info.json"
+  manifest = "meta/rk-clk.cml"
+}
+
+fuchsia_driver_package("package") {
+  package_name = "rk-clk"
+  driver_components = [ ":rk-clk" ]
+}
+
+group("tests") {
+  testonly = true
+  deps = [ ":rk-clk-bind_test" ]
+}

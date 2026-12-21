@@ -1,0 +1,13 @@
+{
+    "short_description": "Rockchip RK3588 CRU clock driver (eMMC clocks)",
+    "manufacturer": "Rockchip",
+    "families": [
+        "rk3588"
+    ],
+    "models": [
+        "kedge2"
+    ],
+    "areas": [
+        "Clock"
+    ]
+}

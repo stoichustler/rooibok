@@ -9,7 +9,7 @@ assert(
     is_fuchsia,
     "Product definitions and assemblies should only be defined in the fuchsia toolchain")
 
-# Headless virt product: VMM in bootstrap, guest_manager in /core, Fxfs.
+# Headless virt product: VMM and UOS/AIBox guest_manager in bootstrap, Fxfs.
 # UOS and AIBox are Linux guests. Userspace networking is later.
 _platform = {
   build_type = "eng"
@@ -69,6 +69,11 @@ _platform = {
     filesystems = {
       volume = "fxfs"
     }
+  }
+
+  diagnostics = {
+    # Archivist forwards these to UART. Drivers live under /bootstrap.
+    additional_serial_log_components = [ "/bootstrap/**" ]
   }
 }
 

@@ -20,9 +20,13 @@ If a task looks expensive (wide tree walk, many files, long rewrite, big researc
 
 I follow `coding`. On top of that:
 
-1. Product-required change: I keep the original path and wrap the Rooibok path with `__ROOIBOK__`.
-2. Debug-only change: I wrap with `__DEBUG__` so it can be stripped later.
-3. Board-specific code: I put it under that board's directory. I do not change generic code every board uses. If a generic file must branch, I wrap with `__${BOARD}__` (example: `__qemu__`, `__kedge2__`, `__zero3w__`).
+1. I do not write or edit code until you confirm an implementation plan.
+   I first work with you on a plan: files that may change, a design diagram when the design is not obvious, and the approach.
+   I wait. I start implementing only after you confirm that plan.
+   For these trees, this overrides the coding skill's "if the request is clear, implement".
+2. Product-required change: I keep the original path and wrap the Rooibok path with `__ROOIBOK__`.
+3. Debug-only change: I wrap with `__DEBUG__` so it can be stripped later.
+4. Board-specific code: I put it under that board's directory. I do not change generic code every board uses. If a generic file must branch, I wrap with `__${BOARD}__` (example: `__qemu__`, `__kedge2__`, `__zero3w__`).
 
 ## Compilation
 

@@ -14,6 +14,7 @@
 #include <array>
 #include <forward_list>
 #include <shared_mutex>
+#include <vector>
 
 #include "src/virtualization/bin/vmm/device/phys_mem.h"
 #include "src/virtualization/bin/vmm/io.h"
@@ -42,8 +43,17 @@ class Guest {
   zx_status_t Init(uint64_t guest_memory, uint64_t pluggable_region_size,
                    uint64_t pluggable_region_alignment);
 
+#ifdef __ROOIBOK__
+  // Identity-map reserved DRAM banks (GPA = HPA). Host DTB reserved-memory
+  // already excluded these ranges from PMM. Split around SoC MMIO.
+  zx_status_t InitResvGuestDram(const std::vector<GuestMemoryRegion>& regions);
+#endif
+
   const PhysMem& phys_mem() const { return phys_mem_; }
   const zx::guest& object() { return guest_; }
+#ifdef __ROOIBOK__
+  const zx::vmar& vmar() const { return vmar_; }
+#endif
 
   // Setup a trap to delegate accesses to an IO region to |handler|.
   zx_status_t CreateMapping(TrapType type, uint64_t addr, size_t size, uint64_t offset,
@@ -54,6 +64,16 @@ class Guest {
 
   // Starts a VCPU. The first VCPU must have an |id| of 0.
   zx_status_t StartVcpu(uint64_t id, zx_gpaddr_t entry, zx_gpaddr_t boot_ptr);
+
+#ifdef __ROOIBOK__
+  using VmlogNotifyFn = fit::function<void()>;
+  void set_vmlog_notify(VmlogNotifyFn fn) { vmlog_notify_ = std::move(fn); }
+  void NotifyVmlog() {
+    if (vmlog_notify_) {
+      vmlog_notify_();
+    }
+  }
+#endif
 
   // Signals an interrupt to the VCPUs indicated by |mask|.
   zx_status_t Interrupt(uint64_t mask, uint32_t vector);
@@ -101,6 +121,9 @@ class Guest {
   std::shared_mutex mutex_;
   VcpuArray vcpus_;
   fit::function<void(fit::result<::fuchsia::virtualization::GuestError>)> stop_callback_;
+#ifdef __ROOIBOK__
+  VmlogNotifyFn vmlog_notify_;
+#endif
 };
 
 #endif  // SRC_VIRTUALIZATION_BIN_VMM_GUEST_H_

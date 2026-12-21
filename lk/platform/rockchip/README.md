@@ -15,19 +15,20 @@ BL33 at `0x00a00000`. SPL (idbloader) loads the `uboot` GPT slot (LBA
 
 kedge2 DRAM split (see `lk/boards/kedge2/rk3588-kedge2.dts`):
 
-| | range | size | pCPU | LK project |
+| | range | size | pCPU | boot |
 |--|--|--|--|--|
 | Rooibok host | `0x00000000..0x10000000` | 256 MiB | 0–1 shared | `rk3588-lkboot` |
-| UOS | `0x10000000..0x18000000` | 128 MiB | 0, 1 | `rk3588-vboot-uos` |
-| AIBox-OS | `0x18000000..0x200000000` | 7.625 GiB | 2–7 | `rk3588-vboot-aibox` |
+| UOS | `0x10000000..0x18000000` | 128 MiB | 0, 1 | VMM FIT bootloader |
+| AIBox-OS | `0x18000000..0x200000000` | 7.625 GiB | 2–7 | VMM FIT bootloader |
 
 Numbers from u-boot-zero3w / u-boot-kedge2 DTS and `rk3568_common.h` / `rk3588_common.h`.
 
-Host LK loads GPT `rooibok` (`rooibok.img`). Guest LK loads `rooibok-uos` / `rooibok-aibox`.
+Host LK loads GPT `rooibok` (`rooibok.img`). The VMM loads GPT
+`rooibok-uos` / `rooibok-aibox` and jumps to Linux.
 
 ```sh
-make lk BOARD=zero3w
-make lk BOARD=kedge2
+make BOARD=zero3w
+make BOARD=kedge2
 make flash BOARD=zero3w
 make flash BOARD=kedge2
 ```

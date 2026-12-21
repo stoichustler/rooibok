@@ -65,7 +65,9 @@ pub async fn handle_stop<P: PlatformServices>(
         return Ok(StopResult { status: StopStatus::NotRunning, ..StopResult::default() });
     }
 
-    if args.force {
+    if args.force
+        || matches!(args.guest_type, arguments::GuestType::Uos | arguments::GuestType::Aibox)
+    {
         force_stop_guest(args.guest_type, manager).await
     } else {
         graceful_stop_guest(services, args.guest_type, manager).await

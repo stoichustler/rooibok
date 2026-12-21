@@ -46,7 +46,9 @@ enum class GuestNetworkState {
 class GuestManager : public fuchsia::virtualization::GuestManager {
  public:
   GuestManager(async_dispatcher_t* dispatcher, sys::ComponentContext* context,
-               std::string config_pkg_dir_path, std::string config_path);
+               std::string config_pkg_dir_path, std::string config_path,
+               std::string protocol_name = fuchsia::virtualization::GuestManager::Name_,
+               std::string lifecycle_path = {});
 
   GuestManager(async_dispatcher_t* dispatcher, sys::ComponentContext* context)
       : GuestManager(dispatcher, context, "/guest_pkg/", "data/guest.cfg") {}
@@ -92,6 +94,7 @@ class GuestManager : public fuchsia::virtualization::GuestManager {
   fidl::BindingSet<fuchsia::virtualization::GuestManager> manager_bindings_;
   std::string config_pkg_dir_path_;
   std::string config_path_;
+  std::string lifecycle_path_;
 
   // The VMM lifecycle control channel. If closed, this will terminate the VMM component.
   ::fuchsia::virtualization::GuestLifecyclePtr lifecycle_;

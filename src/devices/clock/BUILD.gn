@@ -7,6 +7,7 @@ group("drivers") {
   if (target_cpu == "arm64") {
     deps += [
       "drivers/amlogic-clk",
+      "drivers/rk-clk",
       "drivers/vim3-clk:bazel_package",
     ]
   }

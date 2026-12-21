@@ -1,0 +1,22 @@
+[
+    {
+        "name": "Match kedge2 cru",
+        "expected": "match",
+        "device": {
+            "fuchsia.BIND_PROTOCOL": "fuchsia.platform.BIND_PROTOCOL.DEVICE",
+            "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_VID.KHADAS",
+            "fuchsia.BIND_PLATFORM_DEV_PID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_PID.KEDGE2",
+            "fuchsia.BIND_PLATFORM_DEV_DID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_DID.RK_CLK"
+        }
+    },
+    {
+        "name": "Wrong DID",
+        "expected": "abort",
+        "device": {
+            "fuchsia.BIND_PROTOCOL": "fuchsia.platform.BIND_PROTOCOL.DEVICE",
+            "fuchsia.BIND_PLATFORM_DEV_VID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_VID.KHADAS",
+            "fuchsia.BIND_PLATFORM_DEV_PID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_PID.KEDGE2",
+            "fuchsia.BIND_PLATFORM_DEV_DID": "fuchsia.khadas.platform.BIND_PLATFORM_DEV_DID.RK_SDHCI"
+        }
+    }
+]

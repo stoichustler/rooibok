@@ -68,6 +68,29 @@ Guest::~Guest() {
   ZX_ASSERT(result.is_ok());
 }
 
+#ifdef __ROOIBOK__
+void Guest::PopulateVcpu(Vcpu* vcpu) {
+  uint8_t id = vcpu->id();
+  if (id < kMaxGuestVcpus) {
+    vcpus_[id] = vcpu;
+  }
+}
+
+void Guest::ClearVcpu(Vcpu* vcpu) {
+  uint8_t id = vcpu->id();
+  if (id < kMaxGuestVcpus && vcpus_[id] == vcpu) {
+    vcpus_[id] = nullptr;
+  }
+}
+
+Vcpu* Guest::GetVcpuFromId(uint8_t id) {
+  if (id >= kMaxGuestVcpus) {
+    return nullptr;
+  }
+  return vcpus_[id];
+}
+#endif
+
 zx::result<> Guest::SetTrap(uint32_t kind, zx_gpaddr_t addr, size_t len,
                             fbl::RefPtr<PortDispatcher> port, uint64_t key) {
   switch (kind) {

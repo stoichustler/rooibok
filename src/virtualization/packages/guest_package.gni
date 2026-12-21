@@ -39,7 +39,9 @@ import("//build/components.gni")
 #     Enable the virtio-vsock device.
 #
 template("guest_package") {
-  assert(defined(invoker.zircon) || defined(invoker.linux), "")
+  assert(defined(invoker.zircon) || defined(invoker.linux) ||
+             defined(invoker.cmdline),
+         "guest_package requires zircon, linux, or cmdline")
 
   guest_config_target_name = "${target_name}_guest_config"
   guest_config_file = "${target_out_dir}/guest.cfg"

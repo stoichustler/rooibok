@@ -6,6 +6,7 @@
  * https://opensource.org/licenses/MIT
  */
 #include <lk/asm.h>
+#include <arch/arm64/mmu.h>
 #include <arch/asm_macros.h>
 
 // stay in sync with arm64/thread.c arm64_context_switch()

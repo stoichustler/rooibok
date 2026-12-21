@@ -13,6 +13,9 @@
 #include <zircon/syscalls/port.h>
 
 #include "src/lib/fxl/strings/string_printf.h"
+#ifdef __ROOIBOK__
+#include "src/rooibok/vmm/vcpu.h"
+#endif
 #include "src/virtualization/bin/vmm/guest.h"
 #include "src/virtualization/bin/vmm/io.h"
 
@@ -54,6 +57,15 @@ zx_status_t Vcpu::Loop(std::promise<zx_status_t> barrier) {
       FX_PLOGS(WARNING, status) << "Failed to set VCPU " << id_ << " thread name";
     }
   }
+
+#ifdef __ROOIBOK__
+  {
+    zx_status_t bind = rooibok::BindCurrentThread(id_);
+    if (bind != ZX_OK) {
+      FX_PLOGS(WARNING, bind) << "VCPU " << id_ << " affinity not set";
+    }
+  }
+#endif
 
   // Create the VCPU.
   {
@@ -167,6 +179,12 @@ zx_status_t Vcpu::HandleVcpu(const zx_packet_guest_vcpu_t& packet, uint64_t trap
     case ZX_PKT_GUEST_VCPU_INTERRUPT:
       return guest_->Interrupt(packet.interrupt.mask, packet.interrupt.vector);
     case ZX_PKT_GUEST_VCPU_STARTUP:
+#ifdef __ROOIBOK__
+      if (packet.startup.id == ~0ull) {
+        guest_->NotifyVmlog();
+        return ZX_OK;
+      }
+#endif
       return guest_->StartVcpu(packet.startup.id, packet.startup.entry, boot_ptr_);
     default:
       return ZX_ERR_NOT_SUPPORTED;

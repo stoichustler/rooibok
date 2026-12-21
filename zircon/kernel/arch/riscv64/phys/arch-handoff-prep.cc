@@ -44,6 +44,8 @@ void HandoffPrep::ArchSummarizeMiscZbiItem(const zbi_header_t& header,
   }
 }
 
+void ArchDropToEl1ForKernelHandoff([[maybe_unused]] const ElfImage& kernel) {}
+
 void HandoffPrep::ArchConstructKernelAddressSpace() {
   ZX_DEBUG_ASSERT(handoff_);
   ArchPhysHandoff& arch_handoff = handoff_->arch_handoff;

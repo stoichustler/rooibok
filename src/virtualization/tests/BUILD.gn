@@ -9,9 +9,6 @@ import("//src/virtualization/buildtools/linux_paths.gni")
 import("//src/virtualization/buildtools/romfs_image.gni")
 
 guest_packages = [
-  "//src/virtualization/bin/guest_manager:debian_guest_manager",
-  "//src/virtualization/bin/guest_manager:zircon_guest_manager",
-
   # TODO(https://fxbug.dev/42073215): when
   # fuchsia.component.test/Realm.InitMutableConfigFromPackage works with
   # subpackaged components, replace with:

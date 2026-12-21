@@ -79,6 +79,8 @@ impl ShellCommandsBuilder {
         }
         package_builder.manifest_path(&manifest_path);
         package_builder.manifest_blobs_relative_to(RelativeTo::File);
+        std::fs::create_dir_all(&packages_dir)
+            .with_context(|| format!("creating {packages_dir}"))?;
         self.write_trampolines(&mut package_builder, &packages_dir)?;
         self.write_component_manifest(&mut package_builder, &packages_dir)?;
         package_builder

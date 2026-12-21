@@ -42,7 +42,19 @@ resume_context          .req x24
   // garbage and run afoul of EL1 sp alignment checks if blindly installed.
   mov tmp, xzr
   mov sp, tmp
+#ifdef __ROOIBOK__
+  // arm64_elX_to_el1: install the EL2 init table, then drop.
+  mrs tmp, CurrentEL
+  cmp tmp, #(0b10 << 2)
+  bne .Lsecondary_drop
+  adr_global tmp, arm64_el2_init_table
+  msr vbar_el2, tmp
+  isb
+.Lsecondary_drop:
+  bl ArmDropToEl1WithEl2Monitor
+#else
   bl ArmDropToEl1WithoutEl2Monitor
+#endif
 
   // Make sure no old exception handlers are installed.
   msr vbar_el1, xzr

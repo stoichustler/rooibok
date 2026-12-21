@@ -43,6 +43,11 @@ size_t gPhysmapSize;
 
 // NOLINTNEXTLINE(bugprone-reserved-identifier)
 extern arch::AsmLabel __text_start;  // Defined by the linker script.
+#ifdef __ROOIBOK__
+#if defined(__aarch64__)
+extern "C" arch::AsmLabel arm64_el2_init_table;
+#endif
+#endif
 
 // This is declared as `extern "C" constinit const` so the compiler knows that
 // it needs to be defined for real to satisfy link-time references (from -e).
@@ -70,6 +75,12 @@ extern "C" constexpr ZirconAbiSpec kZirconAbiSpec = {
 
     // This is just handy for physboot to be able to print out.
     .text_start{__text_start[0]},
+
+#ifdef __ROOIBOK__
+#if defined(__aarch64__)
+    .el2_init_table{arm64_el2_init_table[0]},
+#endif
+#endif
 };
 
 #if LK_DEBUGLEVEL >= 2

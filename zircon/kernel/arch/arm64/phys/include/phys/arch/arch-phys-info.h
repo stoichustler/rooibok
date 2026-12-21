@@ -20,6 +20,10 @@ struct ArchPhysInfo {
   bool smccc_use_hvc = false;
   bool smccc_disabled = true;
   bool have_psci_features = false;
+#ifdef __ROOIBOK__
+  // CurrentEL.el at phys entry, before any drop. 2 means EL2 monitor is usable.
+  uint8_t boot_el = 1;
+#endif
 };
 
 #endif  // ZIRCON_KERNEL_ARCH_ARM64_PHYS_INCLUDE_PHYS_ARCH_ARCH_PHYS_INFO_H_

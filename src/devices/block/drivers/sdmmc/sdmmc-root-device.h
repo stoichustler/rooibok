@@ -9,6 +9,10 @@
 #include <fuchsia/hardware/sdmmc/cpp/banjo.h>
 #include <lib/driver/component/cpp/driver_base.h>
 #include <lib/zx/result.h>
+#ifdef __ROOIBOK__
+#include <fidl/fuchsia.boot.metadata/cpp/fidl.h>
+#include <lib/driver/metadata/cpp/metadata_server.h>
+#endif
 
 #include "sdio-controller-device.h"
 #include "sdmmc-block-device.h"
@@ -44,6 +48,13 @@ class SdmmcRootDevice : public fdf::DriverBase {
   inspect::ComponentInspector& driver_inspector() { return inspector(); }
   const sdmmc_config::Config& config() const { return config_; }
 
+#ifdef __ROOIBOK__
+  std::optional<fuchsia_driver_framework::wire::Offer> MakePartitionMapOffer(
+      fidl::AnyArena& arena) {
+    return partition_map_metadata_server_.CreateOffer(arena);
+  }
+#endif
+
   // Visible for testing.
   const std::variant<std::monostate, std::unique_ptr<SdioControllerDevice>,
                      std::unique_ptr<SdmmcBlockDevice>>&
@@ -69,6 +80,10 @@ class SdmmcRootDevice : public fdf::DriverBase {
       const fuchsia_hardware_sdmmc::SdmmcMetadata& metadata);
 
   sdmmc_config::Config config_;
+
+#ifdef __ROOIBOK__
+  fdf_metadata::MetadataServer<fuchsia_boot_metadata::PartitionMap> partition_map_metadata_server_;
+#endif
 
   fidl::WireSyncClient<fuchsia_driver_framework::Node> parent_node_;
   fidl::WireSyncClient<fuchsia_driver_framework::Node> root_node_;

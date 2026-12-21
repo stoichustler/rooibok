@@ -156,8 +156,7 @@ fuchsia_test_package("f2fs-compatibility-test-pkg") {
     ":f2fs-inline-compatibility-test-cmp",
     ":f2fs-mkfs-fsck-compatibility-test-cmp",
   ]
-  subpackages =
-      [ "//src/virtualization/bin/guest_manager:debian_guest_manager" ]
+  subpackages = []
   test_specs = {
     environments = guest_envs
     log_settings = {

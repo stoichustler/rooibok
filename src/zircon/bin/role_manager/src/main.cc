@@ -51,7 +51,7 @@ int main(int argc, const char** argv) {
     FX_LOGS(ERROR) << "Failed to serve outgoing directory: " << result.status_string();
     return -1;
   }
-  FX_LOGS(INFO) << "Starting role manager\n";
+  FX_LOGS(INFO) << "Starting role manager";
   zx_status_t status = loop.Run();
   if (status != ZX_OK) {
     FX_LOGS(ERROR) << "Failed to run async loop: " << zx_status_get_string(status);

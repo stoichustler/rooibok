@@ -43,12 +43,27 @@ class PhysMem {
   zx_status_t Init(zx::vmo vmo);
 
   // Initializes this PhysMem object with only valid guest memory regions mapped into a child VMAR.
-  zx_status_t Init(const std::vector<GuestMemoryRegion>& guest_mem, zx::vmo vmo);
+  // |vmo_offset_base| is subtracted from each region's GPA to get the VMO offset (0 for a VMO
+  // that starts at GPA 0).
+  zx_status_t Init(const std::vector<GuestMemoryRegion>& guest_mem, zx::vmo vmo,
+                   uint64_t vmo_offset_base = 0);
+
+  // Each region is a separate VMO mapped at GPA |region.base| (VMO offset 0).
+  zx_status_t InitRegions(const std::vector<GuestMemoryRegion>& guest_mem,
+                          std::vector<zx::vmo> vmos);
 
   ~PhysMem();
 
   const zx::vmo& vmo() const { return vmo_; }
   size_t size() const { return vmo_size_; }
+#ifdef __ROOIBOK__
+  const std::vector<GuestMemoryRegion>& regions() const { return regions_; }
+
+  // Drop a host mapping. Guest stage-2 is unchanged.
+  zx_status_t Unmap(zx_vaddr_t off, size_t bytes) const {
+    return child_vmar_.unmap(addr_ + off, bytes);
+  }
+#endif
 
   // Requests a pointer to the guest memory at the given offset, valid for the
   // given number of bytes.
@@ -107,9 +122,13 @@ class PhysMem {
 
  protected:
   zx::vmo vmo_;
+  std::vector<zx::vmo> extra_vmos_;
   size_t vmo_size_ = 0;
   zx_vaddr_t addr_ = 0;
   zx::vmar child_vmar_;
+#ifdef __ROOIBOK__
+  std::vector<GuestMemoryRegion> regions_;
+#endif
 };
 
 #endif  // SRC_VIRTUALIZATION_BIN_VMM_DEVICE_PHYS_MEM_H_

@@ -6,16 +6,7 @@ import("//build/components.gni")
 import("//build/testing/cc_test_executable.gni")
 
 group("packages") {
-  # Remove this once termina_guest_manager no longer sets "termina_extras_tests" to
-  # "true" by default.
-  testonly = true
-
-  deps = [
-    ":aibox_guest_manager",
-    ":debian_guest_manager",
-    ":uos_guest_manager",
-    ":zircon_guest_manager",
-  ]
+  deps = [ ":rooibok_vmm" ]
 }
 
 group("tests") {
@@ -65,66 +56,18 @@ executable("bin") {
   ]
 }
 
-fuchsia_package("zircon_guest_manager") {
-  testonly = true
-  deps = [ ":zircon_guest_manager_cmp" ]
-  subpackages = [ "//src/virtualization/packages/zircon_guest" ]
+fuchsia_package("rooibok_vmm") {
+  deps = [ ":rooibok_vmm_cmp" ]
 }
 
-fuchsia_component("zircon_guest_manager_cmp") {
+fuchsia_component("rooibok_vmm_cmp") {
   visibility = [ ":*" ]
-  manifest = "meta/zircon_guest_manager.cml"
+  manifest = "meta/rooibok_vmm.cml"
   deps = [
     ":bin",
     "//src/virtualization/bin/vmm:vmm_component",
   ]
-  component_name = "zircon_guest_manager"
-}
-
-fuchsia_package("debian_guest_manager") {
-  testonly = true
-  deps = [ ":debian_guest_manager_cmp" ]
-  subpackages = [ "//src/virtualization/packages/debian_guest" ]
-}
-
-fuchsia_component("debian_guest_manager_cmp") {
-  visibility = [ ":*" ]
-  manifest = "meta/debian_guest_manager.cml"
-  deps = [
-    ":bin",
-    "//src/virtualization/bin/vmm:vmm_component",
-  ]
-  component_name = "debian_guest_manager"
-}
-
-fuchsia_package("uos_guest_manager") {
-  deps = [ ":uos_guest_manager_cmp" ]
-  subpackages = [ "//src/virtualization/packages/rooibok_uos:uos_guest" ]
-}
-
-fuchsia_component("uos_guest_manager_cmp") {
-  visibility = [ ":*" ]
-  manifest = "meta/uos_guest_manager.cml"
-  deps = [
-    ":bin",
-    "//src/virtualization/bin/vmm:vmm_component",
-  ]
-  component_name = "uos_guest_manager"
-}
-
-fuchsia_package("aibox_guest_manager") {
-  deps = [ ":aibox_guest_manager_cmp" ]
-  subpackages = [ "//src/virtualization/packages/rooibok_aibox:aibox_guest" ]
-}
-
-fuchsia_component("aibox_guest_manager_cmp") {
-  visibility = [ ":*" ]
-  manifest = "meta/aibox_guest_manager.cml"
-  deps = [
-    ":bin",
-    "//src/virtualization/bin/vmm:vmm_component",
-  ]
-  component_name = "aibox_guest_manager"
+  component_name = "rooibok_vmm"
 }
 
 cc_test_executable("guest_manager_test_bin") {

@@ -15,6 +15,7 @@
         colocate: "true",
     },
     capabilities: [
+        { service: "fuchsia.boot.metadata.PartitionMap" },
         { service: "fuchsia.hardware.block.volume.Service" },
         { service: "fuchsia.hardware.power.PowerTokenService" },
         { service: "fuchsia.hardware.rpmb.Service" },
@@ -49,11 +50,19 @@
         { service: "fuchsia.hardware.sdmmc.SdmmcService" },
         { service: "fuchsia.hardware.sdmmc.SdmmcMetadata" },
         {
+            service: "fuchsia.boot.metadata.PartitionMap",
+            availability: "optional",
+        },
+        {
             service: 'fuchsia.driver.compat.Service',
             availability: 'optional',
         },
     ],
     expose: [
+        {
+            service: "fuchsia.boot.metadata.PartitionMap",
+            from: "self",
+        },
         {
             service: [
                 "fuchsia.hardware.block.volume.Service",

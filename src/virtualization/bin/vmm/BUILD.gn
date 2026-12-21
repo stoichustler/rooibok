@@ -67,6 +67,16 @@ source_set("lib") {
     "vmm_controller.h",
     "zircon.cc",
     "zircon.h",
+    "//src/rooibok/vmm/bootloader.cc",
+    "//src/rooibok/vmm/bootloader.h",
+    "//src/rooibok/vmm/devicetree.cc",
+    "//src/rooibok/vmm/vcpu.cc",
+    "//src/rooibok/vmm/vcpu.h",
+    "//src/rooibok/vmm/virtio_mmio.cc",
+    "//src/rooibok/vmm/virtio_mmio.h",
+    "//src/rooibok/vmm/vmid.h",
+    "//src/rooibok/vmm/vmlog.cc",
+    "//src/rooibok/vmm/vmlog.h",
   ]
 
   if (current_cpu == "arm64") {
@@ -112,10 +122,15 @@ source_set("lib") {
   public_configs += [ "//src/virtualization/bin:args" ]
 
   deps = [
+    "//sdk/fidl/fuchsia.boot:fuchsia.boot_hlcpp",
+    "//sdk/fidl/fuchsia.scheduler.deprecated:fuchsia.scheduler.deprecated_hlcpp",
     "//sdk/fidl/fuchsia.component:fuchsia.component_hlcpp",
     "//sdk/fidl/fuchsia.component.decl:fuchsia.component.decl_hlcpp",
     "//sdk/fidl/fuchsia.virtualization:fuchsia.virtualization_hlcpp",
     "//sdk/fidl/fuchsia.virtualization.hardware:fuchsia.virtualization.hardware_hlcpp",
+    "//sdk/fidl/fuchsia.hardware.block.volume:fuchsia.hardware.block.volume_cpp",
+    "//sdk/lib/component/incoming/cpp",
+    "//src/storage/lib/block_client/cpp",
     "//sdk/lib/fdio",
     "//sdk/lib/zbi-format",
     "//src/lib/fsl",

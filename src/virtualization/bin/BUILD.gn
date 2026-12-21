@@ -5,7 +5,7 @@
 import("//src/virtualization/bin/args.gni")
 
 config("args") {
-  defines = []
+  defines = [ "__ROOIBOK__" ]
   if (rust_virtio_net) {
     defines += [ "USE_RUST_VIRTIO_NET" ]
   }

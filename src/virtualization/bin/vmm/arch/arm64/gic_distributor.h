@@ -45,7 +45,10 @@ class GicDistributor : public IoHandler, public PlatformDevice {
  public:
   GicDistributor(Guest* guest);
 
-  zx_status_t Init(uint8_t num_cpus) __TA_NO_THREAD_SAFETY_ANALYSIS;
+  // `gicd_paddr` / `gicr_paddr` 0 = Fuchsia virt defaults. Non-zero overlays
+  // those guest PAs (Rooibok uses the SoC GIC window).
+  zx_status_t Init(uint8_t num_cpus, uint64_t gicd_paddr = 0, uint64_t gicr_paddr = 0)
+      __TA_NO_THREAD_SAFETY_ANALYSIS;
 
   zx_status_t Interrupt(uint32_t vector);
 
@@ -64,6 +67,8 @@ class GicDistributor : public IoHandler, public PlatformDevice {
   static constexpr uint8_t kSpiBase = 32;
 
   Guest* guest_;
+  uint64_t gicd_paddr_ = 0;
+  uint64_t gicr_paddr_ = 0;
   fuchsia::sysinfo::InterruptControllerType type_ =
       fuchsia::sysinfo::InterruptControllerType::GIC_V2;
 

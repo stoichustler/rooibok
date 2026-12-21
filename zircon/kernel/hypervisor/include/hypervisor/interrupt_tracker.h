@@ -109,6 +109,15 @@ class InterruptTracker {
     return false;
   }
 
+#ifdef __ROOIBOK__
+  // Highest pending vector without clearing it.
+  bool Peek(uint32_t* vector) {
+    Guard<SpinLock, IrqSave> lock{&lock_};
+    return bitmap_.Scan(vector);
+  }
+#endif
+
+
   // Tracks the given interrupt.
   void Track(uint32_t vector) {
     Guard<SpinLock, IrqSave> lock{&lock_};

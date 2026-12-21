@@ -18,7 +18,12 @@ driver_bind_rules("sdmmc-bind") {
   ]
 }
 
+config("rooibok_define") {
+  defines = [ "__ROOIBOK__" ]
+}
+
 source_set("sdmmc-driver-source") {
+  public_configs = [ ":rooibok_define" ]
   configs += [
     "//build/config:all_source",
     "//build/config/fuchsia:enable_zircon_asserts",
@@ -69,6 +74,7 @@ source_set("sdmmc-driver-source") {
     "//sdk/banjo/fuchsia.hardware.block.partition:fuchsia.hardware.block.partition_banjo_cpp",
     "//sdk/banjo/fuchsia.hardware.sdio:fuchsia.hardware.sdio_banjo_cpp",
     "//sdk/banjo/fuchsia.hardware.sdmmc:fuchsia.hardware.sdmmc_banjo_cpp",
+    "//sdk/fidl/fuchsia.boot.metadata:fuchsia.boot.metadata_cpp",
     "//sdk/fidl/fuchsia.hardware.block.driver:fuchsia.hardware.block.driver_banjo_cpp",
     "//sdk/fidl/fuchsia.hardware.power:fuchsia.hardware.power_cpp",
     "//sdk/fidl/fuchsia.hardware.rpmb:fuchsia.hardware.rpmb_cpp",
@@ -79,6 +85,7 @@ source_set("sdmmc-driver-source") {
     "//sdk/lib/async-loop:async-loop-default",
     "//sdk/lib/driver/compat/cpp",
     "//sdk/lib/driver/component/cpp",
+    "//sdk/lib/driver/metadata/cpp",
     "//sdk/lib/driver/power/cpp",
     "//src/devices/bind/fuchsia.sdio:fuchsia.sdio_cpp",
     "//src/devices/block/lib/sdio",

@@ -88,6 +88,9 @@ struct ArchPhysHandoff {
 
   // See ArchPatchInfo, above.
   Arm64AlternateVbar alternate_vbar = Arm64AlternateVbar::kNone;
+
+  // EL at reset (CurrentEL.el). Guest::Create needs this >= 2.
+  uint8_t boot_el = 1;
 };
 
 inline constexpr uint64_t kArchHandoffVirtualAddress = 0xffff'ffff'1000'0000;

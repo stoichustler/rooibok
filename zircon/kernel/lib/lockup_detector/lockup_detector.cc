@@ -118,6 +118,10 @@ class HeartbeatLockupChecker {
     fatal_threshold_ = ZX_MSEC(gBootOptions->lockup_detector_age_fatal_threshold_ms);
   }
 
+#ifdef __ROOIBOK__
+  static void Disable() { period_ = 0; }
+#endif
+
   // TODO(johngro): once state->current_checker_id becomes a more formal
   // spinlock, come back here and TA_REQ(state.current_checker_id)
   static void PerformCheck(LockupDetectorState& state, cpu_num_t cpu, zx_instant_boot_t now_boot);
@@ -489,6 +493,11 @@ void start_heartbeats() {
 }  // namespace
 
 void lockup_init() {
+#ifdef __ROOIBOK__
+  dprintf(INFO, "lockup_detector: disabled (k lockup enable)\n");
+  return;
+#endif
+
   // Initialize parameters for the heartbeat checks.
   HeartbeatLockupChecker::InitStaticParams();
 
@@ -694,10 +703,42 @@ void lockup_trigger_critical_section(cpu_num_t cpu, zx_duration_boot_t duration)
   });
 }
 
+#ifdef __ROOIBOK__
+void lockup_set_enabled(bool enable) {
+  if (enable) {
+    HeartbeatLockupChecker::InitStaticParams();
+    if constexpr (LOCKUP_CRITICAL_SECTION_ENALBED) {
+      if (HeartbeatLockupChecker::period() > 0) {
+        CriticalSectionLockupChecker::InitStaticParams();
+      }
+    }
+  } else {
+    HeartbeatLockupChecker::Disable();
+  }
+
+  mp_sync_exec(
+      mp_ipi_target::ALL, 0,
+      [](void* arg) {
+        stop_heartbeats();
+        if (*static_cast<const bool*>(arg)) {
+          start_heartbeats();
+        }
+      },
+      &enable);
+
+  printf("lockup_detector: heartbeats %s\n",
+         (HeartbeatLockupChecker::period() > 0) ? "enabled" : "disabled");
+}
+#endif
+
 int cmd_lockup(int argc, const cmd_args* argv, uint32_t flags) {
   auto usage = [cmd_name = argv[0].str]() -> int {
     printf("usage:\n");
     printf("%s status                                 : print lockup detector status\n", cmd_name);
+#ifdef __ROOIBOK__
+    printf("%s enable                                 : enable lockup detector\n", cmd_name);
+    printf("%s disable                                : disable lockup detector\n", cmd_name);
+#endif
     printf("%s test_spinlock <cpu> <num msec>         : hold spinlock on <cpu> for <num msec>\n",
            cmd_name);
     printf(
@@ -714,6 +755,12 @@ int cmd_lockup(int argc, const cmd_args* argv, uint32_t flags) {
 
   if (!strcmp(argv[1].str, "status")) {
     lockup_status();
+#ifdef __ROOIBOK__
+  } else if (!strcmp(argv[1].str, "enable")) {
+    lockup_set_enabled(true);
+  } else if (!strcmp(argv[1].str, "disable")) {
+    lockup_set_enabled(false);
+#endif
   } else if (!strcmp(argv[1].str, "test_spinlock")) {
     if (argc < 4) {
       return usage();

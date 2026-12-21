@@ -56,6 +56,5 @@ fuchsia_package("interactive_debian_guest_pkg") {
   testonly = true
   package_name = "interactive-debian-guest"
   deps = [ ":interactive_debian_guest" ]
-  subpackages =
-      [ "//src/virtualization/bin/guest_manager:debian_guest_manager" ]
+  subpackages = []
 }

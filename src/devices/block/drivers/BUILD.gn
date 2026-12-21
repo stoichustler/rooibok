@@ -16,6 +16,7 @@ group("tests") {
     "mbr:tests",
     "nvme:tests",
     "pci-sdhci:tests",
+    "rk-sdmmc:tests",
     "ramdisk:tests",
     "sdhci:tests",
     "sdmmc:tests",
