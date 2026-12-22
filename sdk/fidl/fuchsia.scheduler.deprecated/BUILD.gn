@@ -22,6 +22,6 @@ fidl("fuchsia.scheduler.deprecated") {
     "//src/zircon/bin/role_manager/tests/profile:*",
 
     # VMM pins vCPU threads with GetCpuAffinityProfile.
-    "//src/virtualization/bin/vmm:*",
+    "//src/rooibok/bin/vmm:*",
   ]
 }

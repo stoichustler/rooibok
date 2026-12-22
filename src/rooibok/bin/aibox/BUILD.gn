@@ -1,0 +1,32 @@
+# Copyright 2026 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/bootfs_files_for_assembly.gni")
+import("//build/dist/resource.gni")
+
+executable("llama") {
+  output_name = "llama"
+  sources = [
+    "src/llama.cc",
+    "src/tokenizer.cc",
+    "src/tokenizer.h",
+  ]
+  deps = [ "//sdk/lib/fdio" ]
+  configs += [ "//build/config:all_source" ]
+}
+
+resource("aibox_data") {
+  sources = [
+    "meta/stories260K.q80.bin",
+    "meta/tok512.model",
+  ]
+  outputs = [ "aibox/{{source_file_part}}" ]
+}
+
+bootfs_files_for_assembly("bootfs") {
+  deps = [
+    ":aibox_data",
+    ":llama",
+  ]
+}

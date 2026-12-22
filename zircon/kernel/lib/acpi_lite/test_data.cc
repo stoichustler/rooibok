@@ -705,7 +705,7 @@ static constexpr FakePhysMemReader::Region kQemuRegions[] = {
 
 FakePhysMemReader QemuPhysMemReader() { return FakePhysMemReader(/*rsdp=*/0xf'5860, kQemuRegions); }
 
-// ACPI tables provided by Fuchsia's Hypervisor (//src/virtualization).
+// ACPI tables provided by Fuchsia's Hypervisor (//src/rooibok).
 static constexpr FakePhysMemReader::Region kFuchsiaHypervisorRegions[] = {
     {
         // RSD PTR

@@ -67,7 +67,7 @@ zx_library("svc") {
     "//src/storage/lib/paver/test/*",
     "//src/sys/component_manager/tests/rights/*",
     "//src/sys/component_manager/tests/security_policy/capability_allowlist/*",
-    "//src/virtualization/packages/*",
+    "//src/rooibok/packages/*",
     "//zircon/system/ulib/kcounter/*",
     "//zircon/system/ulib/kernel-debug/*",
     "//zircon/system/ulib/ktrace/*",

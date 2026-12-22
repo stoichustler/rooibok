@@ -143,7 +143,7 @@ config("allow_unused_results") {
     "//src/testing/*",
     "//src/tests/*",
     "//src/ui/*",
-    "//src/virtualization/*",
+    "//src/rooibok/*",
     "//src/zircon/*",
     "//third_party/*",
     "//tools/*",

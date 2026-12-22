@@ -116,7 +116,7 @@ LBA_UBOOT=0x4000
 LBA_ROOIBOK=0x8000
 LBA_ROOIBOK_UOS=0x48000
 LBA_ROOIBOK_AIBOX=0x6a000
-LBA_FVM=0x8c000
+LBA_FVM=0x36a000
 
 if [ "$FLASH_LK" = "1" ]; then
   [ -f "$LK_IMG" ] || die "missing $LK_IMG (make BOARD=$BOARD)"
@@ -164,8 +164,8 @@ GPT slots (512-byte sectors):
   uboot         LBA 0x4000   lk.img            TFA+host LK FIT
   rooibok       LBA 0x8000   rooibok.img       host FIT
   rooibok-uos   LBA 0x48000  rooibok-uos.img   UOS FIT
-  rooibok-aibox LBA 0x6a000  rooibok-aibox.img AIBox FIT
-  fvm           LBA 0x8c000  grow
+  rooibok-aibox LBA 0x6a000  1.5 GiB  rooibok-aibox.img AIBox FIT
+  fvm           LBA 0x36a000 grow
 
 Serial: picocom -b 1500000 /dev/ttyUSB0
 

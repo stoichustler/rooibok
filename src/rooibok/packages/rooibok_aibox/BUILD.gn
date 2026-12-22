@@ -1,0 +1,22 @@
+# Copyright 2026 The Fuchsia Authors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//src/rooibok/packages/guest_package.gni")
+
+# Kernel comes from GPT `rooibok-aibox` (FIT), not a packaged Image.
+guest_package("aibox_guest") {
+  default_net = false
+  virtio_balloon = false
+  virtio_console = true
+  virtio_gpu = false
+  virtio_mem = false
+  virtio_rng = false
+  virtio_sound = false
+  virtio_sound_input = false
+  virtio_vsock = false
+  cpus = "6"
+  memory = "268435456"
+
+  cmdline = "rooibok.guest=aibox"
+}

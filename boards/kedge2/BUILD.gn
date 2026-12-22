@@ -21,7 +21,7 @@ generated_partitions_config("partitions") {
 
 board_input_bundle("main_bundle") {
   kernel_cmdline = [
-    "kernel.memory-limit-mb=256",
+    "kernel.memory-limit-mb=512",
     # dash/linenoise disable tab completion and history when TERM is uart.
     "TERM=xterm-256color",
   ]

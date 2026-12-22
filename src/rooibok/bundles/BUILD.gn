@@ -1,0 +1,73 @@
+# Copyright 2022 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+group("all_guests") {
+  testonly = true
+  deps = [
+    ":aibox",
+    ":termina",
+    ":uos",
+  ]
+}
+
+group("uos") {
+  deps = [
+    "//src/rooibok/bin/guest",
+    "//src/rooibok/bin/guest_manager:rooibok_vmm",
+    "//src/rooibok/packages/rooibok_uos:uos_guest",
+  ]
+}
+
+group("aibox") {
+  deps = [
+    "//src/rooibok/bin/guest",
+    "//src/rooibok/bin/guest_manager:rooibok_vmm",
+    "//src/rooibok/packages/rooibok_aibox:aibox_guest",
+  ]
+}
+
+group("uos_core_shards") {
+  metadata = {
+    core_shard_files = [
+      rebase_path(
+          "//src/rooibok/bin/guest_manager/meta/rooibok_vmm.core_shard.cml",
+          root_build_dir),
+    ]
+  }
+}
+
+group("aibox_core_shards") {
+  metadata = {
+    core_shard_files = [
+      rebase_path(
+          "//src/rooibok/bin/guest_manager/meta/rooibok_vmm.core_shard.cml",
+          root_build_dir),
+    ]
+  }
+}
+
+group("termina") {
+  testonly = true
+  deps = [
+    "//src/rooibok/bin/guest",
+    "//src/rooibok/bin/termina_guest_manager",
+    "//src/rooibok/packages/termina_guest",
+  ]
+}
+
+group("debian") {
+  testonly = true
+  deps = [
+    "//src/rooibok/bin/guest",
+    "//src/rooibok/packages/debian_guest",
+  ]
+}
+
+group("zircon") {
+  testonly = true
+  deps = [
+    "//src/rooibok/bin/guest",
+    "//src/rooibok/packages/zircon_guest",
+  ]
+}

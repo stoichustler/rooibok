@@ -23,7 +23,7 @@ group("tests_no_e2e") {
     "power:tests",
     "storage:tests",
     "sys:tests",
-    "virtualization:tests",
+    "rooibok:tests",
     "zircon:tests",
   ]
 }

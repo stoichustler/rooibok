@@ -1,5 +1,5 @@
 # Rooibok Khadas Edge 2 (RK3588S): 8 GiB DRAM, 32 GiB eMMC.
-# Host 256 MiB; UOS VM 128 MiB (pCPU 0-1); AIBox-OS the rest (pCPU 2-7).
+# Host 512 MiB; UOS VM 128 MiB (pCPU 0-1); AIBox-OS the rest (pCPU 2-7).
 
 has_board = true
 target_cpu = "arm64"

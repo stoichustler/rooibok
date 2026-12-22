@@ -369,7 +369,8 @@ assembly_input_bundle("embeddable_eng") {
   if (rooibok_headless_virt) {
     bootfs_files_labels = [
       "//src/rooibok/bin/sbase:bootfs",
-      "//src/virtualization/bin/guest:bootfs",
+      "//src/rooibok/bin/guest:bootfs",
+      "//src/rooibok/bin/aibox:bootfs",
     ]
   }
 }
@@ -2023,16 +2024,16 @@ assembly_input_bundle("pkgfs_disable_executability_restrictions") {
 #
 assembly_input_bundle("virtualization_support") {
   if (current_cpu != "riscv64") {
-    bootfs_packages = [ "//src/virtualization/bin/vmm_launcher" ]
-    bootstrap_shards = [ "//src/virtualization/bin/vmm_launcher/meta/vmm_launcher.bootstrap_shard.cml" ]
+    bootfs_packages = [ "//src/rooibok/bin/vmm_launcher" ]
+    bootstrap_shards = [ "//src/rooibok/bin/vmm_launcher/meta/vmm_launcher.bootstrap_shard.cml" ]
     if (rooibok_headless_virt) {
       bootfs_packages += [
-        "//src/virtualization/bin/guest_manager:rooibok_vmm",
-        "//src/virtualization/packages/rooibok_aibox:aibox_guest",
-        "//src/virtualization/packages/rooibok_uos:uos_guest",
+        "//src/rooibok/bin/guest_manager:rooibok_vmm",
+        "//src/rooibok/packages/rooibok_aibox:aibox_guest",
+        "//src/rooibok/packages/rooibok_uos:uos_guest",
       ]
-      bootstrap_shards += [ "//src/virtualization/bin/guest_manager/meta/rooibok_vmm.bootstrap_shard.cml" ]
-      base_packages = [ "//src/virtualization/bin/guest:guest_package" ]
+      bootstrap_shards += [ "//src/rooibok/bin/guest_manager/meta/rooibok_vmm.bootstrap_shard.cml" ]
+      base_packages = [ "//src/rooibok/bin/guest:guest_package" ]
       shell_commands = [
         {
           package = "rooibok"

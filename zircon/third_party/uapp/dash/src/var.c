@@ -92,7 +92,7 @@ struct var varinit[] = {
 	{ 0,	VSTRFIXED|VTEXTFIXED|VUNSET,	"IFS\0",	0 },
 #endif
 	{ 0,	VSTRFIXED|VTEXTFIXED,		defpathvar,	changepath },
-	{ 0,	VSTRFIXED|VTEXTFIXED,		"PS1=Rooibok $ ",	0 },
+	{ 0,	VSTRFIXED|VTEXTFIXED,		"PS1=rooibok $ ",	0 },
 	{ 0,	VSTRFIXED|VTEXTFIXED,		"PS2=> ",	0 },
 	{ 0,	VSTRFIXED|VTEXTFIXED,		"PS4=+ ",	0 },
 	{ 0,	VSTRFIXED|VTEXTFIXED,		defoptindvar,	getoptsreset },
@@ -175,7 +175,7 @@ initvar(void)
 	 * PS1 depends on uid
 	 */
 	if (!geteuid())
-		vps1.text = "PS1=Rooibok $ ";
+		vps1.text = "PS1=rooibok $ ";
 }
 
 /*

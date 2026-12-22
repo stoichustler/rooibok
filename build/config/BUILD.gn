@@ -1196,7 +1196,7 @@ config("Wno-conversion") {
     "//src/ui/lib/escher/test/common:*",
     "//src/ui/lib/yuv:*",
     "//src/ui/scenic/bin:*",
-    "//src/virtualization/third_party/fdt:*",
+    "//src/rooibok/third_party/fdt:*",
     "//third_party/acpica/*",
     "//third_party/crashpad/src/*",
     "//third_party/glfw/*",

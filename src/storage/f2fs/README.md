@@ -28,7 +28,7 @@ Debian guest based Linux compatibility tests
 * Prerequisite
 > Generate Linux image
 
-> $ ./src/virtualization/packages/debian_guest/build-image.sh \
+> $ ./src/rooibok/packages/debian_guest/build-image.sh \
 >   prebuilt/virtualization/packages/debian_guest/images/x64 x64
 
 * Build configuration

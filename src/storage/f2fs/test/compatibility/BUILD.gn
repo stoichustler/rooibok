@@ -19,8 +19,8 @@ test_sources = [
 
 test_deps = [
   "//src/storage/f2fs",
-  "//src/virtualization/tests/lib",
-  "//src/virtualization/tests/lib:test_main",
+  "//src/rooibok/tests/lib",
+  "//src/rooibok/tests/lib:test_main",
   "//third_party/googletest:gtest",
 ]
 
@@ -80,7 +80,7 @@ test("f2fs-mkfs-fsck-compatibility-test") {
   deps = test_deps
 }
 
-component_deps = [ "//src/virtualization/tests:test_images" ]
+component_deps = [ "//src/rooibok/tests:test_images" ]
 
 fuchsia_test_component("f2fs-dir-compatibility-test-cmp") {
   component_name = "f2fs-dir-compatibility-test-cmp"

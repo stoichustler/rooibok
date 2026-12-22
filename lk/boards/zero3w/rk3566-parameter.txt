@@ -11,5 +11,5 @@ TYPE: GPT
 # Momentum RK3566 GPT (Radxa ZERO 3W). Units are 512-byte sectors.
 # SPL loads FIT from uboot at LBA 0x4000. idbloader is raw at 0x40.
 # rooibok 128 MiB: host FIT (boot-shim + fuchsia.zbi).
-# Same UOS/AIBox slots as rk3588.
-CMDLINE: mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),0x00002000@0x00006000(misc),0x00040000@0x00008000(rooibok),0x00022000@0x00048000(rooibok-uos),0x00022000@0x0006a000(rooibok-aibox),-@0x0008c000(fvm:grow)
+# Same UOS/AIBox slots as rk3588. aibox 1.5 GiB (llama + GGUF).
+CMDLINE: mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),0x00002000@0x00006000(misc),0x00040000@0x00008000(rooibok),0x00022000@0x00048000(rooibok-uos),0x00300000@0x0006a000(rooibok-aibox),-@0x0036a000(fvm:grow)

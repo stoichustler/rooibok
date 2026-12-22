@@ -40,8 +40,8 @@ void PmmArena::Init(const PmmArenaSelection& selected, PmmNode* node) {
   DEBUG_ASSERT(selected.bookkeeping.size == ROUNDUP_PAGE_SIZE(page_count * sizeof(vm_page)));
   DEBUG_ASSERT(selected.bookkeeping.size < selected.arena.size);
 
-  dprintf(INFO, "PMM: adding arena [%#" PRIx64 ", %#" PRIx64 ")\n", selected.arena.base,
-          selected.arena.end());
+  dprintf(INFO, "PMM: adding arena [%#" PRIx64 ", %#" PRIx64 ") [%s]\n", selected.arena.base,
+          selected.arena.end(), pretty::FormattedBytes(selected.arena.size).c_str());
 
   // Intentionally similar to the logging in PmmNode::InitReservedRange().
   dprintf(INFO, "PMM: reserved [%#" PRIx64 ", %#" PRIx64 "): bookkeeping\n",

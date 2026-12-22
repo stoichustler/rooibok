@@ -17,7 +17,7 @@ make flash BOARD=kedge2
 | GPT `uboot` LBA `0x4000` | `out/<board>/lk/lk.img` | TFA BL31 + host LK BL33 FIT. SPL loads this. |
 | GPT `rooibok` LBA `0x8000` | `out/<board>/rooibok.img` | Host FIT (boot-shim + fuchsia.zbi). Host LK loads this. |
 | GPT `rooibok-uos` LBA `0x48000` | `rooibok-uos.img` | UOS FIT. VMM unpacks and jumps to Linux. |
-| GPT `rooibok-aibox` LBA `0x6a000` | `rooibok-aibox.img` | AIBox FIT. VMM unpacks and jumps to Linux. |
+| GPT `rooibok-aibox` LBA `0x6a000` (1.5 GiB) | `rooibok-aibox.img` | AIBox FIT. VMM unpacks and jumps to Linux. |
 
 Ramdisk and FVM are optional. GPT names live in `*-parameter.txt` next to the loader.
 

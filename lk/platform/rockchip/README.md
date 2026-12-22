@@ -10,16 +10,16 @@ BL33 at `0x00a00000`. SPL (idbloader) loads the `uboot` GPT slot (LBA
 | baud | 1.5 Mbps, left as SPL programmed it | same |
 | GIC | v3 GICD `0xfd400000` GICR `0xfd460000` | v3 GICD `0xfe600000` GICR `0xfe680000` |
 | eMMC | SDHCI `0xfe310000` | SDHCI `0xfe2e0000` |
-| kernel load | `0x04000000` (from GPT `rooibok`) | `0x04000000` (host 256 MiB window) |
-| ramdisk | `0x0a200000` (ZBI in FIT) | `0x04800000` (inside 256 MiB) |
+| kernel load | `0x04000000` (from GPT `rooibok`) | `0x04000000` (host 512 MiB window) |
+| ramdisk | `0x0a200000` (ZBI in FIT) | `0x04800000` (inside 512 MiB) |
 
 kedge2 DRAM split (see `lk/boards/kedge2/rk3588-kedge2.dts`):
 
 | | range | size | pCPU | boot |
 |--|--|--|--|--|
-| Rooibok host | `0x00000000..0x10000000` | 256 MiB | 0–1 shared | `rk3588-lkboot` |
-| UOS | `0x10000000..0x18000000` | 128 MiB | 0, 1 | VMM FIT bootloader |
-| AIBox-OS | `0x18000000..0x200000000` | 7.625 GiB | 2–7 | VMM FIT bootloader |
+| Rooibok host | `0x00000000..0x20000000` | 512 MiB | 0–1 shared | `rk3588-lkboot` |
+| UOS | `0x20000000..0x28000000` | 128 MiB | 0, 1 | VMM FIT bootloader |
+| AIBox-OS | `0x28000000..0x200000000` | 7.375 GiB | 2–7 | VMM FIT bootloader |
 
 Numbers from u-boot-zero3w / u-boot-kedge2 DTS and `rk3568_common.h` / `rk3588_common.h`.
 

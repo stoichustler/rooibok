@@ -5,4 +5,4 @@
 include /src/bringup/bin/virtcon/OWNERS
 include /src/lib/ui/OWNERS
 include /src/ui/bin/terminal/OWNERS
-include /src/virtualization/OWNERS
+include /src/rooibok/OWNERS

@@ -1,5 +1,0 @@
-# Audio team:
-include /src/media/audio/OWNERS
-
-# Virtualization:
-include /src/virtualization/OWNERS

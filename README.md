@@ -14,6 +14,8 @@ rooibok-sdk
 - [x] Khadas Edge2 (8G RAM, 32G eMMC)
 - [ ] Radax Zero 3W
 
+Refer to [rooibok.md](src/rooibok/notes/rooibok.md) for more.
+
 ---
 
 EVERYDAY'S A HUSTLE.
