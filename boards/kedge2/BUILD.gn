@@ -77,16 +77,16 @@ board_configuration("kedge2") {
     }
     block_devices = [
       {
-        device = "rooibok-uos"
+        device = "uos"
         from = {
-          label = "rooibok-uos"
+          label = "uos"
           parent = "gpt"
         }
       },
       {
-        device = "rooibok-aibox"
+        device = "aibox"
         from = {
-          label = "rooibok-aibox"
+          label = "aibox"
           parent = "gpt"
         }
       },

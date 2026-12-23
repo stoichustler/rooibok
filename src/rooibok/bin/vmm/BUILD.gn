@@ -69,14 +69,18 @@ source_set("lib") {
     "zircon.h",
     "//src/rooibok/bin/rbk/bootloader.cc",
     "//src/rooibok/bin/rbk/bootloader.h",
+    "//src/rooibok/bin/rbk/device/virtio_console.cc",
+    "//src/rooibok/bin/rbk/device/virtio_console.h",
+    "//src/rooibok/bin/rbk/device/virtio_mmio.cc",
+    "//src/rooibok/bin/rbk/device/virtio_mmio.h",
+    "//src/rooibok/bin/rbk/device/virtio_vsock.cc",
+    "//src/rooibok/bin/rbk/device/virtio_vsock.h",
     "//src/rooibok/bin/rbk/devicetree.cc",
     "//src/rooibok/bin/rbk/vcpu.cc",
     "//src/rooibok/bin/rbk/vcpu.h",
-    "//src/rooibok/bin/rbk/virtio_mmio.cc",
-    "//src/rooibok/bin/rbk/virtio_mmio.h",
     "//src/rooibok/bin/rbk/vmid.h",
-    "//src/rooibok/bin/rbk/vmlog.cc",
-    "//src/rooibok/bin/rbk/vmlog.h",
+    "//src/rooibok/bin/rbk/device/vmlog.cc",
+    "//src/rooibok/bin/rbk/device/vmlog.h",
   ]
 
   if (current_cpu == "arm64") {
@@ -143,6 +147,7 @@ source_set("lib") {
 
   public_deps = [
     ":bits",
+    "//sdk/fidl/fuchsia.rooibok.ivc:fuchsia.rooibok.ivc_hlcpp",
     "//sdk/fidl/fuchsia.hardware.pci:fuchsia.hardware.pci_cpp",
     "//sdk/fidl/fuchsia.kernel:fuchsia.kernel_hlcpp",
     "//sdk/fidl/fuchsia.sysinfo:fuchsia.sysinfo_hlcpp",

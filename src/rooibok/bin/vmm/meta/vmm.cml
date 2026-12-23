@@ -72,6 +72,10 @@
             ],
         },
         {
+            protocol: "fuchsia.rooibok.ivc.Hub",
+            availability: "optional",
+        },
+        {
             protocol: "fuchsia.boot.Items",
             availability: "optional",
         },

@@ -67,7 +67,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		rooibok-uos@20000000 {
+		uos@20000000 {
 			compatible = "rooibok,uos";
 			dram = <0x0 0x20000000 0x0 0x08000000>;
 			vcpu = <2>;
@@ -79,7 +79,7 @@
 			pcpu = <0 1>;
 			/* 0 = stock Enter; 1 = pin + yield. */
 			sched-policy = <1>;
-			/* GPT: 0x22000 sectors rooibok-uos. */
+			/* GPT: 0x22000 sectors uos. */
 			load {
 				#address-cells = <2>;
 				#size-cells = <2>;
@@ -96,7 +96,7 @@
 					reg = <0x0 0x20800000 0x0 0x00080000>;
 				};
 
-				rooibok-uos@24000000 {
+				uos@24000000 {
 					reg = <0x0 0x24000000 0x0 0x04000000>;
 				};
 			};
@@ -123,7 +123,7 @@
 			};
 		};
 
-		rooibok-aibox@28000000 {
+		aibox@28000000 {
 			compatible = "rooibok,aibox";
 			dram = <0x0 0x28000000 0x0 0xc8000000>,
 			       <0x1 0x00000000 0x1 0x00000000>;
@@ -140,7 +140,7 @@
 			pcpu = <2 3 4 5 6 7>;
 			/* 0 = stock Enter; 1 = pin + yield. */
 			sched-policy = <1>;
-			/* GPT: 0x300000 sectors (1.5 GiB) rooibok-aibox.
+			/* GPT: 0x300000 sectors (1.5 GiB) aibox.
 			 * Vmlog is last 1 MiB of the 256 MiB aperture
 			 * (0x37f00000). Ramdisk sits after that; FIT stays
 			 * 1.5 GiB and ends at SoC MMIO 0xf0000000. */
@@ -160,7 +160,7 @@
 					reg = <0x0 0x28800000 0x0 0x00080000>;
 				};
 
-				rooibok-aibox@90000000 {
+				aibox@90000000 {
 					reg = <0x0 0x90000000 0x0 0x60000000>;
 				};
 			};

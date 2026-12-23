@@ -4,7 +4,7 @@
 
 import("//src/rooibok/packages/guest_package.gni")
 
-# Kernel comes from GPT `rooibok-aibox` (FIT), not a packaged Image.
+# Kernel comes from GPT `aibox` (FIT), not a packaged Image.
 guest_package("aibox_guest") {
   default_net = false
   virtio_balloon = false
@@ -14,7 +14,7 @@ guest_package("aibox_guest") {
   virtio_rng = false
   virtio_sound = false
   virtio_sound_input = false
-  virtio_vsock = false
+  virtio_vsock = true
   cpus = "6"
   memory = "268435456"
 

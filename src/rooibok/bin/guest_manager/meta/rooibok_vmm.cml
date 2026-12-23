@@ -34,6 +34,7 @@
             protocol: [
                 "fuchsia.virtualization.GuestManager.uos",
                 "fuchsia.virtualization.GuestManager.aibox",
+                "fuchsia.rooibok.ivc.Hub",
             ],
         },
     ],
@@ -104,6 +105,15 @@
                 "#vmm-uos",
                 "#vmm-aibox",
             ],
+        },
+        {
+            protocol: "fuchsia.rooibok.ivc.Hub",
+            from: "self",
+            to: [
+                "#vmm-uos",
+                "#vmm-aibox",
+            ],
+            dependency: "weak",
         },
         {
             directory: "block",

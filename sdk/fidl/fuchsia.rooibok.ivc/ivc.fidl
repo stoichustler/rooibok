@@ -1,0 +1,38 @@
+// Copyright 2026 The Fuchsia Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+@available(added=HEAD)
+library fuchsia.rooibok.ivc;
+
+using fuchsia.virtualization;
+using zx;
+
+/// virtio-vsock host CID.
+const HOST_CID uint32 = 2;
+/// UOS guest CID (virtio-mmio vsock config).
+const UOS_CID uint32 = 3;
+/// AIBOX guest CID (virtio-mmio vsock config).
+const AIBOX_CID uint32 = 4;
+
+/// Host splice: each VMM attaches its vsock endpoint. When a guest connects
+/// to a non-host CID, the hub calls the peer VMM's HostVsockEndpoint.Connect
+/// and returns that socket.
+@discoverable
+closed protocol Hub {
+    strict Attach(resource struct {
+        cid uint32;
+        vsock client_end:fuchsia.virtualization.HostVsockEndpoint;
+        forward server_end:Forward;
+    }) -> () error zx.Status;
+};
+
+/// Implemented by the hub. A VMM calls Connect when its guest targets a
+/// CID other than HOST_CID.
+closed protocol Forward {
+    strict Connect(struct {
+        dst_cid uint32;
+        dst_port uint32;
+    }) -> (resource struct {
+        socket zx.Handle:SOCKET;
+    }) error zx.Status;
+};

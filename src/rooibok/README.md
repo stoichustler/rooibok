@@ -1,4 +1,4 @@
-# Fuchsia Virtualization
+# Rooibok Virtualization
 
 This directory contains the userspace portions of the Fuchsia Virtualization
 stack. For a high level overview of Fuchsia Virtualization, see [Virtualization
@@ -47,3 +47,11 @@ With the following fields:
     https://fuchsia.dev/fuchsia-src/development/virtualization/overview
 [ref.virtualization_get_started]:
     https://fuchsia.dev/fuchsia-src/development/virtualization/get_started
+
+# Rooibok AIbox
+
+- [x] [aibox](bin/aibox)
+
+---
+
+EVERYDAY'S A HUSTLE.

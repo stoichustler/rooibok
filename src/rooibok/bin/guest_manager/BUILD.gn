@@ -22,6 +22,8 @@ source_set("lib") {
     "guest_manager.h",
     "memory_pressure_handler.cc",
     "memory_pressure_handler.h",
+    "//src/rooibok/bin/rbk/device/ivc_hub.cc",
+    "//src/rooibok/bin/rbk/device/ivc_hub.h",
   ]
 
   deps = [ "//zircon/system/ulib/virtio" ]
@@ -30,6 +32,7 @@ source_set("lib") {
     "//sdk/fidl/fuchsia.net.interfaces:fuchsia.net.interfaces_hlcpp",
     "//sdk/fidl/fuchsia.virtualization:fuchsia.virtualization_cpp",
     "//sdk/fidl/fuchsia.virtualization:fuchsia.virtualization_hlcpp",
+    "//sdk/fidl/fuchsia.rooibok.ivc:fuchsia.rooibok.ivc_hlcpp",
     "//sdk/lib/component/incoming/cpp",
     "//sdk/lib/sys/cpp",
     "//sdk/lib/syslog/cpp",

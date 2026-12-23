@@ -21,5 +21,5 @@ make flash BOARD=kedge2
 ```
 
 `make BOARD=kedge2` builds the host FIT and `lk.img`. Host LK loads GPT `rooibok`; VMM
-loads `rooibok-uos` / `rooibok-aibox` and jumps to Linux. UART2 1.5 Mbps:
+loads `uos` / `aibox` and jumps to Linux. UART2 1.5 Mbps:
 `picocom -b 1500000 /dev/ttyUSB0`.

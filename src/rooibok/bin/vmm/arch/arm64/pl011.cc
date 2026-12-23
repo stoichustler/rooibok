@@ -13,7 +13,7 @@
 #include <stdio.h>
 
 #ifdef __ROOIBOK__
-#include "src/rooibok/bin/rbk/vmlog.h"
+#include "src/rooibok/bin/rbk/device/vmlog.h"
 #endif
 #include "src/rooibok/bin/vmm/guest.h"
 #include "src/rooibok/bin/vmm/zbi.h"

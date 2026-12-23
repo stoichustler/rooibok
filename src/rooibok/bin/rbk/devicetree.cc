@@ -158,7 +158,7 @@ std::optional<GuestRam> ParseGuest(const void* fdt, int node) {
     } else if (label == "dtb") {
       ram.dtb = pa;
       ram.dtb_max = size;
-    } else if (label.rfind("rooibok-", 0) == 0) {
+    } else if (label == "uos" || label == "aibox") {
       ram.fit = pa;
       ram.fit_max = size;
       ram.fit_name = label;
@@ -177,7 +177,7 @@ std::optional<GuestRam> ParseGuest(const void* fdt, int node) {
     return std::nullopt;
   }
   if (ram.fit == 0 || ram.fit_max == 0 || ram.fit_name.empty()) {
-    FX_LOGS(ERROR) << "rooibok load missing rooibok-*";
+    FX_LOGS(ERROR) << "rooibok load missing uos/aibox";
     return std::nullopt;
   }
 

@@ -6,6 +6,9 @@
 #include <lib/async-loop/default.h>
 
 #include "src/rooibok/bin/guest_manager/guest_manager.h"
+#ifdef __ROOIBOK__
+#include "src/rooibok/bin/rbk/device/ivc_hub.h"
+#endif
 
 int main(int argc, char** argv) {
   async::Loop loop(&kAsyncLoopConfigAttachToCurrentThread);
@@ -13,6 +16,7 @@ int main(int argc, char** argv) {
 #ifdef __ROOIBOK__
   constexpr const char kGuestManagerUos[] = "fuchsia.virtualization.GuestManager.uos";
   constexpr const char kGuestManagerAibox[] = "fuchsia.virtualization.GuestManager.aibox";
+  IvcHub ivc(context.get());
   GuestManager uos(loop.dispatcher(), context.get(), "/guest_pkg_uos/", "data/guest.cfg",
                    kGuestManagerUos, "fuchsia.virtualization.GuestLifecycle.uos");
   GuestManager aibox(loop.dispatcher(), context.get(), "/guest_pkg_aibox/", "data/guest.cfg",

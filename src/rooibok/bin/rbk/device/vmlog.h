@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#ifndef SRC_ROOIBOK_VMM_VMLOG_H_
-#define SRC_ROOIBOK_VMM_VMLOG_H_
+#ifndef SRC_ROOIBOK_BIN_RBK_DEVICE_VMLOG_H_
+#define SRC_ROOIBOK_BIN_RBK_DEVICE_VMLOG_H_
 
 #include <lib/zx/vmar.h>
 #include <lib/zx/vmo.h>
@@ -122,4 +122,4 @@ class Vmlog : public PlatformDevice {
   std::thread thread_;
 };
 
-#endif  // SRC_ROOIBOK_VMM_VMLOG_H_
+#endif  // SRC_ROOIBOK_BIN_RBK_DEVICE_VMLOG_H_

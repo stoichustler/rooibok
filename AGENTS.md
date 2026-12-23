@@ -27,6 +27,7 @@ I follow `coding`. On top of that:
 2. Product-required change: I keep the original path and wrap the Rooibok path with `__ROOIBOK__`.
 3. Debug-only change: I wrap with `__DEBUG__` so it can be stripped later.
 4. Board-specific code: I put it under that board's directory. I do not change generic code every board uses. If a generic file must branch, I wrap with `__${BOARD}__` (example: `__qemu__`, `__kedge2__`, `__zero3w__`).
+5. try to put most codes tight in src/rooibok/ for src, zircon/kernel/hypervisor/rooibok/ for zircon, if must, follow 4.
 
 ## Compilation
 

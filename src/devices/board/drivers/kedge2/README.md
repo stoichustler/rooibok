@@ -6,6 +6,6 @@ that pdev, `clock-init`, and `cclk_emmc` (id 314). `rk-sdmmc` binds
 after clocks are applied and sets CCLK via CRU (dwcmshc ignores the
 SDHCI divider). `meta/kedge2-partition-map.json` is loaded at runtime
 and offered as `fuchsia.boot.metadata.PartitionMap` (`uboot`, `misc`,
-`rooibok`, `rooibok-uos`, `rooibok-aibox`, `fvm`).
-fshost publishes the guest GPT slots at `/block/rooibok-uos` and
-`/block/rooibok-aibox`.
+`rooibok`, `uos`, `aibox`, `fvm`).
+fshost publishes the guest GPT slots at `/block/uos` and
+`/block/aibox`.

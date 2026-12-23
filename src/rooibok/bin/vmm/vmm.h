@@ -25,8 +25,9 @@
 #include "src/rooibok/bin/vmm/uart.h"
 
 #ifdef __ROOIBOK__
-#include "src/rooibok/bin/rbk/virtio_mmio.h"
-#include "src/rooibok/bin/rbk/vmlog.h"
+#include "src/rooibok/bin/rbk/device/virtio_console.h"
+#include "src/rooibok/bin/rbk/device/virtio_vsock.h"
+#include "src/rooibok/bin/rbk/device/vmlog.h"
 #endif
 
 #if __aarch64__
@@ -112,6 +113,7 @@ class Vmm : public fuchsia::virtualization::Guest {
   std::unique_ptr<VmlogStore> vmlog_store_;
   std::unique_ptr<Vmlog> vmlog_;
   std::unique_ptr<VirtioMmioConsole> mmio_console_;
+  std::unique_ptr<VirtioMmioVsock> mmio_vsock_;
 #endif
 
   std::vector<PlatformDevice*> platform_devices_;  // Unowned pointers.

@@ -8,8 +8,8 @@
 #   SPL loader        — Maskrom `db` only (not a GPT slot)
 #   lk.img            — GPT `uboot`         TFA BL31 + host LK BL33 FIT
 #   rooibok.img       — GPT `rooibok`       host FIT (boot-shim + fuchsia.zbi)
-#   rooibok-uos.img   — GPT `rooibok-uos`   UOS FIT
-#   rooibok-aibox.img — GPT `rooibok-aibox` AIBox FIT
+#   uos.img           — GPT `uos`           UOS FIT
+#   aibox.img         — GPT `aibox`         AIBox FIT
 set -euo pipefail
 
 BOARDS="$(cd "$(dirname "$0")" && pwd)"
@@ -45,8 +45,8 @@ case "$BOARD" in
 esac
 OUTDIR="${OUTDIR:-$ROOT/out/${BOARD}/lk}"
 ROOIBOK="${ROOIBOK:-$ROOT/out/${BOARD}/rooibok.img}"
-ROOIBOK_UOS="${ROOIBOK_UOS:-$ROOT/out/${BOARD}/uos/rooibok-uos.img}"
-ROOIBOK_AIBOX="${ROOIBOK_AIBOX:-$ROOT/out/${BOARD}/aibox/rooibok-aibox.img}"
+ROOIBOK_UOS="${ROOIBOK_UOS:-$ROOT/out/${BOARD}/uos/uos.img}"
+ROOIBOK_AIBOX="${ROOIBOK_AIBOX:-$ROOT/out/${BOARD}/aibox/aibox.img}"
 
 if [ "$(id -u)" -ne 0 ] && [ "$FLASH_SUDO" = "1" ]; then
   exec sudo --preserve-env=PATH,BOARD,TOOL,RK_LOADER,OUTDIR,PARAM,ROOIBOK,KERNEL,ROOIBOK_UOS,ROOIBOK_AIBOX,FLASH_GPT,FLASH_RESET,FLASH_LK,FLASH_ROOIBOK,FLASH_KERNEL,FLASH_UOS,FLASH_SOS,FLASH_AIBOX,FLASH_FVM,FLASH_STORAGE,FLASH_UBOOT \
@@ -138,8 +138,8 @@ flash_named() {
 }
 
 flash_named "$FLASH_ROOIBOK" "$LBA_ROOIBOK"        "$ROOIBOK"        "rooibok"
-flash_named "$FLASH_UOS"     "$LBA_ROOIBOK_UOS"    "$ROOIBOK_UOS"    "rooibok-uos"
-flash_named "$FLASH_AIBOX"   "$LBA_ROOIBOK_AIBOX"  "$ROOIBOK_AIBOX"  "rooibok-aibox"
+flash_named "$FLASH_UOS"     "$LBA_ROOIBOK_UOS"    "$ROOIBOK_UOS"    "uos"
+flash_named "$FLASH_AIBOX"   "$LBA_ROOIBOK_AIBOX"  "$ROOIBOK_AIBOX"  "aibox"
 
 if [ "$FLASH_FVM" = "1" ]; then
   fvm=""
@@ -163,8 +163,8 @@ cat <<EOF
 GPT slots (512-byte sectors):
   uboot         LBA 0x4000   lk.img            TFA+host LK FIT
   rooibok       LBA 0x8000   rooibok.img       host FIT
-  rooibok-uos   LBA 0x48000  rooibok-uos.img   UOS FIT
-  rooibok-aibox LBA 0x6a000  1.5 GiB  rooibok-aibox.img AIBox FIT
+  uos           LBA 0x48000  uos.img           UOS FIT
+  aibox         LBA 0x6a000  1.5 GiB  aibox.img AIBox FIT
   fvm           LBA 0x36a000 grow
 
 Serial: picocom -b 1500000 /dev/ttyUSB0

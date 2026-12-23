@@ -93,6 +93,7 @@ Vmm::~Vmm() {
   // guest, and its destructor joins those threads avoiding any use after free problems.
   guest_.reset();
 #ifdef __ROOIBOK__
+  mmio_vsock_.reset();
   mmio_console_.reset();
   vmlog_.reset();
   if (vmlog_store_) {
@@ -306,10 +307,9 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
     if ((cfg.has_virtio_mem() && cfg.virtio_mem()) ||
         (cfg.has_virtio_balloon() && cfg.virtio_balloon()) ||
         (cfg.has_virtio_rng() && cfg.virtio_rng()) ||
-        (cfg.has_virtio_vsock() && cfg.virtio_vsock()) ||
         (cfg.has_virtio_sound() && cfg.virtio_sound()) ||
         (cfg.has_block_devices() && !cfg.block_devices().empty())) {
-      FX_LOGS(ERROR) << "rooibok guests use virtio-mmio console only";
+      FX_LOGS(ERROR) << "rooibok guests use virtio-mmio console and vsock only";
       return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
     }
   }
@@ -375,7 +375,7 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
       FX_LOGS(INFO) << "virtio-mmio console Init";
       mmio_console_ = std::make_unique<VirtioMmioConsole>(guest_->phys_mem(),
                                                           interrupt_controller_.get());
-      status = mmio_console_->Init(guest_.get(), std::move(host_console_socket));
+      status = mmio_console_->Init(guest_.get(), std::move(host_console_socket), dispatcher);
       if (status != ZX_OK) {
         FX_PLOGS(ERROR, status) << "Failed to start virtio-mmio console";
         return fit::error(GuestError::DEVICE_START_FAILURE);
@@ -420,6 +420,26 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
   }
 
   if (cfg.has_virtio_vsock() && cfg.virtio_vsock()) {
+#ifdef __ROOIBOK__
+    if (rooibok_kind.has_value()) {
+      FX_LOGS(INFO) << "virtio-mmio vsock Init cid " << GuestCid(*rooibok_kind);
+      mmio_vsock_ = std::make_unique<VirtioMmioVsock>(guest_->phys_mem(),
+                                                      interrupt_controller_.get(),
+                                                      GuestCid(*rooibok_kind));
+      fuchsia::rooibok::ivc::HubPtr hub;
+      context->svc()->Connect(hub.NewRequest());
+      status = mmio_vsock_->Init(guest_.get(), std::move(hub), dispatcher);
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "Failed to start virtio-mmio vsock";
+        return fit::error(GuestError::DEVICE_START_FAILURE);
+      }
+      if (cfg.has_vsock_listeners()) {
+        for (auto& listener : *cfg.mutable_vsock_listeners()) {
+          mmio_vsock_->Listen(listener.port, std::move(listener.acceptor), [](auto) {});
+        }
+      }
+    } else {
+#endif
     vsock_ = std::make_unique<controller::VirtioVsock>(guest_->phys_mem());
     status = pci_bus_->Connect(vsock_->pci_device(), dispatcher);
     if (status != ZX_OK) {
@@ -432,6 +452,9 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
       FX_PLOGS(ERROR, status) << "Failed to start vsock device";
       return fit::error(GuestError::DEVICE_START_FAILURE);
     }
+#ifdef __ROOIBOK__
+    }
+#endif
   }
 
   // Setup sound device.
@@ -605,6 +628,13 @@ void Vmm::GetConsole(GetConsoleCallback callback) {
 
 void Vmm::GetHostVsockEndpoint(fidl::InterfaceRequest<HostVsockEndpoint> endpoint,
                                GetHostVsockEndpointCallback callback) {
+#ifdef __ROOIBOK__
+  if (mmio_vsock_) {
+    mmio_vsock_->GetHostVsockEndpoint(std::move(endpoint));
+    callback(fpromise::ok());
+    return;
+  }
+#endif
   if (vsock_) {
     vsock_->GetHostVsockEndpoint(std::move(endpoint));
     callback(fpromise::ok());

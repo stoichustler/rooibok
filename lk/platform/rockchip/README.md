@@ -24,7 +24,7 @@ kedge2 DRAM split (see `lk/boards/kedge2/rk3588-kedge2.dts`):
 Numbers from u-boot-zero3w / u-boot-kedge2 DTS and `rk3568_common.h` / `rk3588_common.h`.
 
 Host LK loads GPT `rooibok` (`rooibok.img`). The VMM loads GPT
-`rooibok-uos` / `rooibok-aibox` and jumps to Linux.
+`uos` / `aibox` and jumps to Linux.
 
 ```sh
 make BOARD=zero3w

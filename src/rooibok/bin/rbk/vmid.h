@@ -38,6 +38,26 @@ constexpr uint64_t kRooibokVirtioMmioPhysBase = 0xffff33000;
 constexpr uint64_t kRooibokVirtioMmioSize = 0x1000;
 constexpr uint32_t kRooibokVirtioMmioIrq = 32;
 
+// Virtio-mmio vsock. Page after console. GIC SPI 1 = IRQ 33.
+constexpr uint64_t kRooibokVirtioVsockPhysBase = 0xffff34000;
+constexpr uint64_t kRooibokVirtioVsockSize = 0x1000;
+constexpr uint32_t kRooibokVirtioVsockIrq = 33;
+
+// virtio-vsock CIDs. Host is 2 (fuchsia.virtualization HOST_CID).
+constexpr uint32_t kRooibokHostCid = 2;
+constexpr uint32_t kRooibokUosCid = 3;
+constexpr uint32_t kRooibokAiboxCid = 4;
+
+constexpr uint32_t GuestCid(GuestKind kind) {
+  switch (kind) {
+    case GuestKind::Aibox:
+      return kRooibokAiboxCid;
+    case GuestKind::Uos:
+      return kRooibokUosCid;
+  }
+  return 0;
+}
+
 // Guest SMC (ARM DEN 0028 SiP, 32-bit fast). Guest printk kicks the host
 // after writing the DRAM ring. x1 is the VMID.
 constexpr uint64_t kRooibokSmcVmlogNotify = 0x82000010;
