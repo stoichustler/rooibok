@@ -1,0 +1,27 @@
+# Copyright 2026 The Fuchsia Authors
+#
+# Use of this source code is governed by a MIT-style
+# license that can be found in the LICENSE file or at
+# https://opensource.org/licenses/MIT
+
+import("//build/cpp/library_headers.gni")
+
+static_library("smmuv3") {
+  public_deps = [ ":headers" ]
+  sources = [ "smmuv3.cc" ]
+  deps = [
+    "//zircon/kernel/hypervisor",
+    "//zircon/kernel/lib/arch",
+    "//zircon/kernel/lib/ktl",
+    "//zircon/kernel/lib/libc",
+    "//zircon/kernel/object:headers",
+  ]
+}
+
+library_headers("headers") {
+  headers = [ "dev/iommu/smmuv3.h" ]
+  public_deps = [
+    "//zircon/kernel/lib/ktl:headers",
+    "//zircon/kernel/object:headers",
+  ]
+}

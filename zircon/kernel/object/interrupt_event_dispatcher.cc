@@ -16,6 +16,9 @@
 #include <dev/interrupt.h>
 #include <fbl/alloc_checker.h>
 #include <kernel/mutex.h>
+#ifdef __ROOIBOK__
+#include <object/vcpu_dispatcher.h>
+#endif
 
 KCOUNTER(dispatcher_interrupt_event_create_count, "dispatcher.interrupt_event.create")
 KCOUNTER(dispatcher_interrupt_event_destroy_count, "dispatcher.interrupt_event.destroy")
@@ -27,8 +30,16 @@ zx_status_t InterruptEventDispatcher::Create(KernelHandle<InterruptDispatcher>* 
     return ZX_ERR_INVALID_ARGS;
   }
 
-  if (options & ~(ZX_INTERRUPT_REMAP_IRQ | ZX_INTERRUPT_MODE_MASK | ZX_INTERRUPT_WAKE_VECTOR |
-                  ZX_INTERRUPT_TIMESTAMP_MONO)) {
+#ifdef __ROOIBOK__
+  const bool passthrough = (options & ZX_INTERRUPT_PASSTHROUGH) != 0;
+  if (passthrough) {
+    if (options & ~(ZX_INTERRUPT_PASSTHROUGH | ZX_INTERRUPT_REMAP_IRQ | ZX_INTERRUPT_MODE_MASK)) {
+      return ZX_ERR_INVALID_ARGS;
+    }
+  } else
+#endif
+      if (options & ~(ZX_INTERRUPT_REMAP_IRQ | ZX_INTERRUPT_MODE_MASK | ZX_INTERRUPT_WAKE_VECTOR |
+                      ZX_INTERRUPT_TIMESTAMP_MONO)) {
     return ZX_ERR_INVALID_ARGS;
   }
 
@@ -103,10 +114,24 @@ zx_status_t InterruptEventDispatcher::Create(KernelHandle<InterruptDispatcher>* 
     }
   }
 
-  // Register the interrupt
+#ifdef __ROOIBOK__
+  zx_status_t status = disp->RegisterInterruptHandler(passthrough);
+#else
   zx_status_t status = disp->RegisterInterruptHandler();
+#endif
   if (status != ZX_OK) {
     return status;
+  }
+
+#ifdef __ROOIBOK__
+  if (passthrough) {
+    disp->passthrough_ = true;
+    interrupt_mark_passthrough(vector, true);
+    mask_interrupt(vector);
+  } else
+#endif
+  {
+    unmask_interrupt(vector);
   }
 
   // TODO(https://fxbug.dev/348668110): Revisit this logging.  Still needed?
@@ -114,8 +139,6 @@ zx_status_t InterruptEventDispatcher::Create(KernelHandle<InterruptDispatcher>* 
     dprintf(INFO, "creating interrupt wake vector with vector %u, koid %" PRIu64 "\n", vector,
             disp->get_koid());
   }
-
-  unmask_interrupt(vector);
 
   // Transfer control of the new dispatcher to the creator and we are done.
   *rights = default_rights();
@@ -152,10 +175,58 @@ void InterruptEventDispatcher::DeactivateInterrupt() {
 #endif
 }
 
+#ifdef __ROOIBOK__
+zx_status_t InterruptEventDispatcher::RegisterInterruptHandler(bool passthrough) {
+  if (passthrough) {
+    return register_int_handler(vector_, [this]() { VcpuIrqHandler(); });
+  }
+  return register_int_handler(vector_, [this]() { InterruptHandler(); });
+}
+#else
 zx_status_t InterruptEventDispatcher::RegisterInterruptHandler() {
   return register_int_handler(vector_, [this]() { InterruptHandler(); });
 }
+#endif
 
 void InterruptEventDispatcher::UnregisterInterruptHandler() {
+#ifdef __ROOIBOK__
+  if (passthrough_) {
+    interrupt_mark_passthrough(vector_, false);
+    passthrough_ = false;
+    vcpu_.reset();
+  }
+#endif
   register_int_handler(vector_, nullptr);
 }
+
+#ifdef __ROOIBOK__
+zx_status_t InterruptEventDispatcher::BindVcpu(const fbl::RefPtr<VcpuDispatcher>& vcpu,
+                                               bool exclusive) {
+  if (!passthrough_ || !vcpu) {
+    return ZX_ERR_BAD_STATE;
+  }
+  (void)exclusive;
+  vcpu_ = vcpu;
+  return ZX_OK;
+}
+
+zx_status_t InterruptEventDispatcher::MaskPassthrough() {
+  if (!passthrough_) {
+    return ZX_ERR_BAD_STATE;
+  }
+  return mask_interrupt(vector_);
+}
+
+zx_status_t InterruptEventDispatcher::UnmaskPassthrough() {
+  if (!passthrough_) {
+    return ZX_ERR_BAD_STATE;
+  }
+  return unmask_interrupt(vector_);
+}
+
+void InterruptEventDispatcher::VcpuIrqHandler() {
+  if (vcpu_) {
+    vcpu_->Interrupt(vector_);
+  }
+}
+#endif

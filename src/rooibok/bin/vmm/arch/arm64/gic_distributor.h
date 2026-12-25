@@ -7,6 +7,7 @@
 
 #include <fuchsia/sysinfo/cpp/fidl.h>
 #include <lib/stdcompat/span.h>
+#include <lib/zx/interrupt.h>
 #include <limits.h>
 
 #include <map>
@@ -17,6 +18,7 @@
 #include "src/rooibok/bin/vmm/platform_device.h"
 
 class Guest;
+class Vcpu;
 
 // Implements GIC redistributor.
 class GicRedistributor : public IoHandler {
@@ -52,6 +54,12 @@ class GicDistributor : public IoHandler, public PlatformDevice {
 
   zx_status_t Interrupt(uint32_t vector);
 
+#ifdef __ROOIBOK__
+  // mt8668: bind host SPIs (GIC INTIDs) as ZX_INTERRUPT_PASSTHROUGH.
+  zx_status_t PassThroughInterrupts(const std::vector<uint32_t>& vectors);
+  zx_status_t RegisterVcpu(uint8_t vcpu_num, class Vcpu* vcpu);
+#endif
+
   // |IoHandler|
   zx_status_t Read(uint64_t addr, IoValue* value) override;
   zx_status_t Write(uint64_t addr, const IoValue& value) override;
@@ -63,7 +71,11 @@ class GicDistributor : public IoHandler, public PlatformDevice {
 
  private:
   // NOTE: This must match the same constant in arch/hypervisor.h within Zircon.
+#ifdef __ROOIBOK__
+  static constexpr size_t kNumInterrupts = 1024;
+#else
   static constexpr size_t kNumInterrupts = 256;
+#endif
   static constexpr uint8_t kSpiBase = 32;
 
   Guest* guest_;
@@ -92,6 +104,11 @@ class GicDistributor : public IoHandler, public PlatformDevice {
 
   zx_status_t TargetInterrupt(uint32_t vector, uint8_t cpu_mask);
   zx_status_t BindVcpus(uint32_t vector, uint8_t cpu_mask);
+#ifdef __ROOIBOK__
+  zx_status_t MaskInterrupt(uint32_t vector) __TA_REQUIRES(mutex_);
+  zx_status_t UnmaskInterrupt(uint32_t vector) __TA_REQUIRES(mutex_);
+  class Vcpu* vcpus_[8] = {};
+#endif
 };
 
 #endif  // SRC_VIRTUALIZATION_BIN_VMM_ARCH_ARM64_GIC_DISTRIBUTOR_H_

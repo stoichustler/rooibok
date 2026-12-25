@@ -12,7 +12,6 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-void kedge2_mcu_rstctrl_float(void);
 status_t kedge2_mcu_init(void);
 status_t kedge2_mcu_reg_read(uint8_t reg, uint8_t *val);
 status_t kedge2_mcu_reg_write(uint8_t reg, uint8_t val);

@@ -19,6 +19,11 @@
 #include "src/rooibok/bin/vmm/device/phys_mem.h"
 #include "src/rooibok/bin/vmm/io.h"
 #include "src/rooibok/bin/vmm/vcpu.h"
+#ifdef __ROOIBOK__
+#if __aarch64__
+class GicDistributor;
+#endif
+#endif
 
 enum class TrapType {
   MMIO_SYNC = 0,
@@ -53,6 +58,10 @@ class Guest {
   const zx::guest& object() { return guest_; }
 #ifdef __ROOIBOK__
   const zx::vmar& vmar() const { return vmar_; }
+#if __aarch64__
+  void set_interrupt_controller(class GicDistributor* gic) { interrupt_controller_ = gic; }
+  class GicDistributor* interrupt_controller() const { return interrupt_controller_; }
+#endif
 #endif
 
   // Setup a trap to delegate accesses to an IO region to |handler|.
@@ -66,6 +75,9 @@ class Guest {
   zx_status_t StartVcpu(uint64_t id, zx_gpaddr_t entry, zx_gpaddr_t boot_ptr);
 
 #ifdef __ROOIBOK__
+  // Kick and join VCPU threads. Guest DRAM stays mapped.
+  void JoinVcpus();
+
   using VmlogNotifyFn = fit::function<void()>;
   void set_vmlog_notify(VmlogNotifyFn fn) { vmlog_notify_ = std::move(fn); }
   void NotifyVmlog() {
@@ -123,6 +135,9 @@ class Guest {
   fit::function<void(fit::result<::fuchsia::virtualization::GuestError>)> stop_callback_;
 #ifdef __ROOIBOK__
   VmlogNotifyFn vmlog_notify_;
+#if __aarch64__
+  class GicDistributor* interrupt_controller_ = nullptr;
+#endif
 #endif
 };
 

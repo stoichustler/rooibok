@@ -123,8 +123,16 @@ zx::result<> handle_smc_instruction(uint32_t iss, GuestState* guest_state,
     case PSCI64_CPU_OFF:
       return zx::error(ZX_ERR_STOP);
     case PSCI64_SYSTEM_OFF:
+#ifdef __ROOIBOK__
+      dprintf(INFO, "hypervisor: guest PSCI SYSTEM_OFF\n");
+#endif
       return zx::error(ZX_ERR_UNAVAILABLE);
     case PSCI64_SYSTEM_RESET:
+#ifdef __ROOIBOK__
+    case PSCI64_SYSTEM_RESET2:
+      // Guest-local. Do not forward to EL3/ATF; the VMM relaunches this VM.
+      dprintf(INFO, "hypervisor: guest PSCI SYSTEM_RESET\n");
+#endif
       // See ARM PSCI Platform Design Document, Section 5.11.
       return zx::error(ZX_ERR_CANCELED);
 #ifdef __ROOIBOK__
@@ -626,6 +634,7 @@ zx::result<> vmexit_handler(uint64_t* hcr, GuestState* guest_state, GichState* g
     case ZX_ERR_NEXT:
     case ZX_ERR_STOP:
     case ZX_ERR_UNAVAILABLE:
+    case ZX_ERR_CANCELED:
     case ZX_ERR_INTERNAL_INTR_RETRY:
     case ZX_ERR_INTERNAL_INTR_KILLED:
       break;

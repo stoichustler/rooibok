@@ -136,7 +136,7 @@ zx_status_t load_partition(const char* part_name, const PhysMem& phys_mem, const
     const size_t n = std::min(kChunk, read_size - done);
     status = block_client::SingleReadBytes(device, buf.data(), n, done);
     if (status != ZX_OK) {
-      FX_PLOGS(ERROR, status) << "read GPT `" << part_name << "` at +" << done;
+      FX_PLOGS(ERROR, status) << "Read GPT `" << part_name << "` at +" << done;
       return status;
     }
     // Byte copy into a mapped bank. memcpy can ldp past the last mapped byte
@@ -145,7 +145,7 @@ zx_status_t load_partition(const char* part_name, const PhysMem& phys_mem, const
     done += n;
   }
   *size = read_size;
-  FX_LOGS(INFO) << "loaded GPT `" << part_name << "` (" << *size << " bytes) at 0x" << std::hex
+  FX_LOGS(INFO) << "Loaded GPT `" << part_name << "` (" << *size << " bytes) at 0x" << std::hex
                 << off;
   return ZX_OK;
 }

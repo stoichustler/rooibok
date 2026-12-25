@@ -20,6 +20,11 @@
 #if ARCH_X86
 #include <dev/iommu/intel.h>
 #endif
+#ifdef __ROOIBOK__
+#if ARCH_ARM64
+#include <dev/iommu/smmuv3.h>
+#endif
+#endif
 
 #define LOCAL_TRACE 0
 
@@ -36,6 +41,13 @@ zx_status_t IommuDispatcher::Create(uint32_t type, ktl::unique_ptr<const uint8_t
     case ZX_IOMMU_TYPE_INTEL:
       status = IntelIommu::Create(ktl::move(desc), desc_len, &iommu);
       break;
+#endif
+#ifdef __ROOIBOK__
+#if ARCH_ARM64
+    case ZX_IOMMU_TYPE_ARM_SMMUV3:
+      status = ArmSmmuv3::Create(ktl::move(desc), desc_len, &iommu);
+      break;
+#endif
 #endif
     default:
       return ZX_ERR_NOT_SUPPORTED;

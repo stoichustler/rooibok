@@ -5,10 +5,10 @@
 use crate::platform::PlatformServices;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use fidl::endpoints::{create_proxy, DiscoverableProtocolMarker, ProtocolMarker};
 use fidl_fuchsia_virtualization::{
     GuestManagerMarker, GuestManagerProxy, LinuxManagerMarker, LinuxManagerProxy,
 };
-use fuchsia_component::client::{connect_to_protocol, connect_to_protocol_at_path};
 use guest_cli_args::GuestType;
 
 pub struct FuchsiaPlatformServices;
@@ -19,18 +19,25 @@ impl FuchsiaPlatformServices {
     }
 }
 
+fn connect_proxy<T: ProtocolMarker + DiscoverableProtocolMarker>(path: &str) -> Result<T::Proxy> {
+    let (proxy, server) = create_proxy::<T>();
+    fdio::service_connect(path, server.into_channel())
+        .with_context(|| format!("connect {path}"))?;
+    Ok(proxy)
+}
+
 #[async_trait(?Send)]
 impl PlatformServices for FuchsiaPlatformServices {
     async fn connect_to_manager(&self, guest_type: GuestType) -> Result<GuestManagerProxy> {
-        let manager = connect_to_protocol_at_path::<GuestManagerMarker>(
-            format!("/svc/{}", guest_type.guest_manager_interface()).as_str(),
-        )
-        .context("Failed to connect to manager service")?;
-        Ok(manager)
+        connect_proxy::<GuestManagerMarker>(&format!(
+            "/svc/{}",
+            guest_type.guest_manager_interface()
+        ))
+        .context("Failed to connect to manager service")
     }
 
     async fn connect_to_linux_manager(&self) -> Result<LinuxManagerProxy> {
-        connect_to_protocol::<LinuxManagerMarker>()
+        connect_proxy::<LinuxManagerMarker>(&format!("/svc/{}", LinuxManagerMarker::PROTOCOL_NAME))
             .context("Failed to connect to linux manager service")
     }
 }

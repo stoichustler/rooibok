@@ -60,6 +60,18 @@ class interrupt final : public object<interrupt> {
     return zx_interrupt_bind(get(), port.get(), key, options);
   }
 
+#ifdef __ROOIBOK__
+  zx_status_t bind_vcpu(zx_handle_t vcpu, bool exclusive) const {
+    return zx_interrupt_bind(get(), vcpu, exclusive ? 1u : 0u, ZX_INTERRUPT_BIND_VCPU);
+  }
+
+  zx_status_t mask() const { return zx_interrupt_bind(get(), ZX_HANDLE_INVALID, 0, ZX_INTERRUPT_MASK); }
+
+  zx_status_t unmask() const {
+    return zx_interrupt_bind(get(), ZX_HANDLE_INVALID, 0, ZX_INTERRUPT_UNMASK);
+  }
+#endif
+
   zx_status_t ack() const ZX_AVAILABLE_SINCE(7) { return zx_interrupt_ack(get()); }
 } ZX_AVAILABLE_SINCE(7);
 

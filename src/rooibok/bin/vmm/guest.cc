@@ -471,6 +471,28 @@ zx_status_t Guest::StartVcpu(uint64_t id, zx_gpaddr_t entry, zx_gpaddr_t boot_pt
   return vcpus_[id]->Start();
 }
 
+#ifdef __ROOIBOK__
+void Guest::JoinVcpus() {
+  std::array<Vcpu*, kMaxVcpus> running{};
+  {
+    std::lock_guard<std::shared_mutex> lock(mutex_);
+    // Drop the stop callback first so Kick's ZX_ERR_CANCELED cannot relaunch.
+    stop_callback_ = {};
+    for (size_t id = 0; id != kMaxVcpus; ++id) {
+      if (vcpus_[id]) {
+        running[id] = &*vcpus_[id];
+      }
+    }
+  }
+  // Do not hold mutex_ across join: Loop's deferred Stop() takes mutex_.
+  for (Vcpu* vcpu : running) {
+    if (vcpu) {
+      vcpu->Join();
+    }
+  }
+}
+#endif
+
 zx_status_t Guest::Interrupt(uint64_t mask, uint32_t vector) {
   std::shared_lock<std::shared_mutex> lock(mutex_);
   for (size_t id = 0; id != kMaxVcpus; ++id) {
@@ -492,10 +514,25 @@ zx_status_t Guest::Interrupt(uint64_t mask, uint32_t vector) {
 
 void Guest::set_stop_callback(
     fit::function<void(fit::result<::fuchsia::virtualization::GuestError>)> stop_callback) {
+#ifdef __ROOIBOK__
+  std::lock_guard<std::shared_mutex> lock(mutex_);
+#endif
   stop_callback_ = std::move(stop_callback);
 }
 
 void Guest::Stop(fit::result<::fuchsia::virtualization::GuestError> result) {
+#ifdef __ROOIBOK__
+  fit::function<void(fit::result<::fuchsia::virtualization::GuestError>)> callback;
+  {
+    std::lock_guard<std::shared_mutex> lock(mutex_);
+    if (!stop_callback_) {
+      return;
+    }
+    callback = std::move(stop_callback_);
+  }
+  callback(result);
+#else
   FX_CHECK(stop_callback_);
   stop_callback_(result);
+#endif
 }

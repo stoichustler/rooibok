@@ -27,6 +27,11 @@ class Vcpu {
   // Begin VCPU execution.
   zx_status_t Start();
 
+#ifdef __ROOIBOK__
+  // Kick the VCPU and join its thread. Safe to call more than once.
+  void Join();
+#endif
+
   // Send virtual interrupt to the VCPU.
   zx_status_t Interrupt(uint32_t vector);
 

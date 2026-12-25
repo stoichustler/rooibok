@@ -51,7 +51,10 @@ fn debug_log(message: &str) {
 async fn main() -> Result<(), Error> {
     let config = Arc::new(fshost_config::Config::take_from_startup_handle());
     // NB There are tests that look for "fshost started".
+    #[cfg(not(rooibok))]
     log::info!(config:?; "fshost started");
+    #[cfg(rooibok)]
+    log::info!("fshost started");
 
     let directory_request =
         take_startup_handle(HandleType::DirectoryRequest.into()).ok_or_else(|| {

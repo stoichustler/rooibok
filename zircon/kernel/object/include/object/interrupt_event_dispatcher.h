@@ -12,12 +12,22 @@
 
 #include <kernel/mp.h>
 #include <object/interrupt_dispatcher.h>
+#ifdef __ROOIBOK__
+#include <fbl/ref_ptr.h>
+#include <object/vcpu_dispatcher.h>
+#endif
 
 class InterruptEventDispatcher final : public InterruptDispatcher {
  public:
   static zx_status_t Create(KernelHandle<InterruptDispatcher>* handle, zx_rights_t* rights,
                             uint32_t vector, uint32_t options,
                             bool allow_ack_without_port_for_test = false);
+
+#ifdef __ROOIBOK__
+  zx_status_t BindVcpu(const fbl::RefPtr<class VcpuDispatcher>& vcpu, bool exclusive) final;
+  zx_status_t MaskPassthrough() final;
+  zx_status_t UnmaskPassthrough() final;
+#endif
 
   ~InterruptEventDispatcher() final;
 
@@ -38,9 +48,18 @@ class InterruptEventDispatcher final : public InterruptDispatcher {
   void DeactivateInterrupt() final;
   void UnregisterInterruptHandler() final;
 
+#ifdef __ROOIBOK__
+  zx_status_t RegisterInterruptHandler(bool passthrough);
+  void VcpuIrqHandler();
+#else
   zx_status_t RegisterInterruptHandler();
+#endif
 
   const uint32_t vector_;
+#ifdef __ROOIBOK__
+  bool passthrough_ = false;
+  fbl::RefPtr<class VcpuDispatcher> vcpu_;
+#endif
 };
 
 #endif  // ZIRCON_KERNEL_OBJECT_INCLUDE_OBJECT_INTERRUPT_EVENT_DISPATCHER_H_

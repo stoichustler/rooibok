@@ -17,6 +17,10 @@
 #include <kernel/mutex.h>
 #include <vm/vm_object.h>
 
+#ifdef __ROOIBOK__
+class GuestDispatcher;
+#endif
+
 #define IOMMU_FLAG_PERM_READ (1 << 0)
 #define IOMMU_FLAG_PERM_WRITE (1 << 1)
 #define IOMMU_FLAG_PERM_EXECUTE (1 << 2)
@@ -106,6 +110,13 @@ class Iommu : public fbl::RefCounted<Iommu>, public fbl::DoublyLinkedListable<fb
   // Returns the total size of the space the addresses are mapped into.  This
   // function is only returns meaningful values if |IsValidBusTxnId(bus_txn_id)|.
   virtual uint64_t aspace_size(uint64_t bus_txn_id) = 0;
+
+#ifdef __ROOIBOK__
+  virtual zx_status_t SetGuest(fbl::RefPtr<class GuestDispatcher> guest) {
+    return ZX_ERR_NOT_SUPPORTED;
+  }
+  virtual zx_status_t AttachSid(uint32_t sid) { return ZX_ERR_NOT_SUPPORTED; }
+#endif
 
   virtual ~Iommu() {}
 };

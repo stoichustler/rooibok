@@ -22,10 +22,10 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
-
-#if WITH_LIB_CONSOLE
+#include <sys/types.h>
 
 #define CRU_BASE_PHYS        0xfd7c0000UL
+#define PHP_CRU_BASE_PHYS    0xfd7c8000UL
 #define PMU1CRU_BASE_PHYS    0xfd7f0000UL
 #define PMU2_IOC_BASE_PHYS   0xfd5f4000UL
 #define BUS_IOC_BASE_PHYS    0xfd5f8000UL
@@ -33,6 +33,7 @@
 #define GPIO4_BASE_PHYS      0xfec50000UL
 
 #define CRU_BASE       (KERNEL_BASE + CRU_BASE_PHYS)
+#define PHP_CRU_BASE   (KERNEL_BASE + PHP_CRU_BASE_PHYS)
 #define PMU1CRU_BASE   (KERNEL_BASE + PMU1CRU_BASE_PHYS)
 #define PMU2_IOC_BASE  (KERNEL_BASE + PMU2_IOC_BASE_PHYS)
 #define BUS_IOC_BASE   (KERNEL_BASE + BUS_IOC_BASE_PHYS)
@@ -42,6 +43,8 @@
 #define CRU_CLKSEL_CON(n)  (CRU_BASE + 0x300u + (n) * 4u)
 #define CRU_CLKGATE_CON(n) (CRU_BASE + 0x800u + (n) * 4u)
 #define CRU_SOFTRST_CON(n) (CRU_BASE + 0xa00u + (n) * 4u)
+#define PHP_CLKGATE_CON(n) (PHP_CRU_BASE + 0x800u + (n) * 4u)
+#define PHP_SOFTRST_CON(n) (PHP_CRU_BASE + 0xa00u + (n) * 4u)
 
 #define I2C_CON      0x00
 #define I2C_CLKDIV   0x04
@@ -178,46 +181,65 @@ static void gpio4_ungate(void) {
 static void gpio4_a2_vcc5v(void) {
     gpio4_ungate();
 
-    /* GPIO4_A2 as GPIO output high. u-boot-kedge2: gpio set 130. */
+    /* GPIO4A_IOMUX_SEL_L: GPIO4_A2 bits 11:8 = GPIO. gpio set 130. */
     rk_iomux4(BUS_IOC_BASE + 0x80, 8, 0);
     mmio_write32((volatile uint32_t *)(GPIO4_BASE + 0x00), (1u << 2) | (1u << 18));
     mmio_write32((volatile uint32_t *)(GPIO4_BASE + 0x08), (1u << 2) | (1u << 18));
 }
 
-#define GPIO4_A6_BIT    6u
-
 /*
- * [20261214] GPIO4_A6 MCU_RST_CTRL high. Edge2 reset key still NPORs once;
- * MCU FORCE_RST is the second pulse unless this pin is held high.
+ * UOS has no CRU. Dummy clocks satisfy clk_get; a write to gated
+ * pcie2x1l2 / combphy0 APB hangs the guest (T50 after prsnt/vpcie3v3).
+ * Indices from linux-kedge2 clk-rk3588.c / rk3588-cru.h.
  */
-static void gpio4_a6_rstctrl(int drive) {
-    gpio4_ungate();
-    rk_iomux4(BUS_IOC_BASE + 0x80, 24, 0);
-    if (drive < 0) {
-        mmio_write32((volatile uint32_t *)(GPIO4_BASE + 0x08),
-                     (1u << GPIO4_A6_BIT) << 16);
-        return;
-    }
-    mmio_write32((volatile uint32_t *)(GPIO4_BASE + 0x00),
-                 ((1u << GPIO4_A6_BIT) << 16) | ((unsigned)drive << GPIO4_A6_BIT));
-    mmio_write32((volatile uint32_t *)(GPIO4_BASE + 0x08),
-                 ((1u << GPIO4_A6_BIT) << 16) | (1u << GPIO4_A6_BIT));
-}
+static void kedge2_pcie_ungate(void) {
+    /* GPIO3 PCLK/DBCLK + reset: PERST gpio3 RK_PD1. */
+    rk_hiword(CRU_CLKGATE_CON(17), 2, 0);
+    rk_hiword(CRU_CLKGATE_CON(17), 3, 0);
+    rk_hiword(CRU_SOFTRST_CON(17), 2, 0);
+    rk_hiword(CRU_SOFTRST_CON(17), 3, 0);
 
-/*
- * [20261215] U-Boot kedge2 never drives GPIO4_A6. Holding it high NAKs i2c 0x18.
- * Float before PSCI so first-reset pulldown does not FORCE_RST after BROM.
- */
-void kedge2_mcu_rstctrl_float(void) {
-    gpio4_a6_rstctrl(-1);
-    spin(10000);
+    /* PHP / PCIe roots. */
+    rk_hiword(CRU_CLKGATE_CON(32), 0, 0); /* PCLK_PHP_ROOT */
+    rk_hiword(CRU_CLKGATE_CON(32), 6, 0); /* ACLK_PCIE_ROOT */
+    rk_hiword(CRU_CLKGATE_CON(32), 7, 0); /* ACLK_PHP_ROOT */
+    rk_hiword(CRU_CLKGATE_CON(32), 8, 0); /* ACLK_PCIE_BRIDGE */
+    rk_hiword(CRU_CLKGATE_CON(34), 7, 0); /* ACLK_MMU_PCIE */
+    rk_hiword(CRU_CLKGATE_CON(34), 1, 0); /* CLK_PCIE_AUX0 */
+
+    /* pcie2x1l2 clocks. */
+    rk_hiword(CRU_CLKGATE_CON(33), 1, 0);  /* ACLK_PCIE_1L2_DBI */
+    rk_hiword(CRU_CLKGATE_CON(33), 6, 0);  /* ACLK_PCIE_1L2_MSTR */
+    rk_hiword(CRU_CLKGATE_CON(33), 11, 0); /* ACLK_PCIE_1L2_SLV */
+    rk_hiword(CRU_CLKGATE_CON(34), 0, 0);  /* PCLK_PCIE_1L2 */
+    rk_hiword(CRU_CLKGATE_CON(34), 5, 0);  /* CLK_PCIE_AUX4 */
+    rk_hiword(CRU_CLKGATE_CON(38), 3, 0);  /* CLK_PIPEPHY0_PIPE_G */
+    rk_hiword(CRU_CLKGATE_CON(38), 13, 0); /* CLK_PCIE1L2_PIPE */
+
+    /* combphy0 ref from xin24m (guest dummy clk24mhz). */
+    rk_hiword(CRU_CLKGATE_CON(77), 0, 0); /* CLK_REF_PIPE_PHY0_OSC_SRC */
+    rk_hiword(CRU_CLKSEL_CON(177), 6, 0); /* CLK_REF_PIPE_PHY0 = osc */
+    rk_hiword(PHP_CLKGATE_CON(0), 5, 0);  /* PCLK_PCIE_COMBO_PIPE_PHY0 */
+
+    /* BIU + pcie2x1l2 + combphy0 out of reset. */
+    rk_hiword(CRU_SOFTRST_CON(32), 5, 0); /* SRST_P_PHP_BIU */
+    rk_hiword(CRU_SOFTRST_CON(32), 8, 0); /* SRST_A_PCIE_GRIDGE */
+    rk_hiword(CRU_SOFTRST_CON(32), 9, 0); /* SRST_A_PHP_BIU */
+    rk_hiword(CRU_SOFTRST_CON(32), 12, 0); /* SRST_A_PCIE_BIU */
+    rk_hiword(CRU_SOFTRST_CON(33), 1, 0); /* SRST_PCIE4_POWER_UP */
+    rk_hiword(CRU_SOFTRST_CON(34), 0, 0); /* SRST_P_PCIE4 */
+    rk_hiword(CRU_SOFTRST_CON(34), 7, 0); /* SRST_A_MMU_PCIE */
+    rk_hiword(CRU_SOFTRST_CON(77), 6, 0); /* SRST_REF_PIPE_PHY0 */
+    rk_hiword(PHP_SOFTRST_CON(0), 5, 0);  /* SRST_P_PCIE2_PHY0 */
+
+    dprintf(INFO, "kedge2: pcie2x1l2 / combphy0 clocks on\n");
 }
 
 status_t kedge2_mcu_init(void) {
-    gpio4_a6_rstctrl(-1);
     gpio4_a2_vcc5v();
     spin(10000);
     i2c2_hw_init();
+    kedge2_pcie_ungate();
     return NO_ERROR;
 }
 
@@ -318,6 +340,8 @@ status_t kedge2_mcu_reg_read(uint8_t reg, uint8_t *val) {
     *val = (uint8_t)i2c_read(I2C_RXDATA0);
     return i2c_send_stop();
 }
+
+#if WITH_LIB_CONSOLE
 
 static void mcu_usage(void) {
     printf("usage: mcu fan <on|off> | mcu mw <reg> <val> | mcu mr <reg> | mcu dump\n");

@@ -53,6 +53,10 @@ type GuestError = strict enum {
 
     /// A running VMM was forced to stop by the VMM controller.
     CONTROLLER_FORCED_HALT = 15;
+
+    /// The guest requested a reboot (PSCI SYSTEM_RESET). The VMM has stopped;
+    /// guest_manager should Create and Run again without resetting the host.
+    REBOOT_REQUIRED = 16;
 };
 
 /// The guest control plane allowing for creating, starting, and stopping the guest.

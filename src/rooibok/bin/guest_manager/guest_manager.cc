@@ -6,6 +6,7 @@
 
 #include <fuchsia/net/interfaces/cpp/fidl.h>
 #include <fuchsia/virtualization/cpp/fidl.h>
+#include <lib/async/cpp/task.h>
 #include <lib/fdio/directory.h>
 #include <lib/fpromise/result.h>
 #include <lib/syslog/cpp/macros.h>
@@ -150,6 +151,12 @@ void GuestManager::Launch(GuestConfig user_config,
   state_ = GuestStatus::STARTING;
   last_error_ = std::nullopt;
   SnapshotConfig(merged_cfg);
+#ifdef __ROOIBOK__
+  saved_config_ = GuestConfig();
+  if (merged_cfg.Clone(&saved_config_) != ZX_OK) {
+    FX_LOGS(WARNING) << "Failed to clone guest config for reboot";
+  }
+#endif
   bool balloon_enabled = merged_cfg.has_virtio_balloon();
   FX_LOGS(INFO) << "GuestManager launching vmm Create memory=" << merged_cfg.guest_memory()
                 << " cpus=" << static_cast<int>(merged_cfg.cpus());
@@ -191,6 +198,16 @@ void GuestManager::HandleRunResult(GuestLifecycle_Run_Result result) {
 }
 
 void GuestManager::HandleGuestStopped(fit::result<GuestError> err) {
+#ifdef __ROOIBOK__
+  const bool relaunch = err.is_error() && err.error_value() == GuestError::REBOOT_REQUIRED &&
+                        pending_force_shutdowns_.empty();
+  if (relaunch) {
+    last_error_ = std::nullopt;
+    FX_LOGS(INFO) << "Guest requested reboot";
+    async::PostTask(dispatcher_, [this]() { Relaunch(); });
+    return;
+  }
+#endif
   if (err.is_ok()) {
     last_error_ = std::nullopt;
   } else {
@@ -208,6 +225,32 @@ void GuestManager::HandleGuestStopped(fit::result<GuestError> err) {
 
   OnGuestStopped();
 }
+
+#ifdef __ROOIBOK__
+void GuestManager::Relaunch() {
+  if (!lifecycle_.is_bound()) {
+    FX_LOGS(ERROR) << "Guest reboot: lifecycle closed";
+    state_ = GuestStatus::STOPPED;
+    OnGuestStopped();
+    return;
+  }
+  GuestConfig cfg;
+  if (saved_config_.Clone(&cfg) != ZX_OK) {
+    FX_LOGS(ERROR) << "Guest reboot: clone config failed";
+    state_ = GuestStatus::STOPPED;
+    OnGuestStopped();
+    return;
+  }
+  start_time_ = zx::clock::get_monotonic();
+  state_ = GuestStatus::STARTING;
+  last_error_ = std::nullopt;
+  const bool balloon_enabled = cfg.has_virtio_balloon() && cfg.virtio_balloon();
+  FX_LOGS(INFO) << "Guest reboot: Create";
+  lifecycle_->Create(std::move(cfg), [this, balloon_enabled](GuestLifecycle_Create_Result result) {
+    HandleCreateResult(std::move(result), balloon_enabled, [](auto) {});
+  });
+}
+#endif
 
 void GuestManager::ForceShutdown(ForceShutdownCallback callback) {
   if (!lifecycle_.is_bound() || !is_guest_started()) {

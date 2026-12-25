@@ -122,9 +122,6 @@ void VirtioMmio::StopWorkers() {
   if (shutdown_event_) {
     shutdown_event_.signal(0, kShutdownSignal);
   }
-  for (auto& q : queues_) {
-    (void)q.Notify();
-  }
   if (tx_thread_.joinable()) {
     tx_thread_.join();
   }

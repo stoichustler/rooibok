@@ -17,6 +17,9 @@
 #include <kernel/spinlock.h>
 #include <object/dispatcher.h>
 #include <object/port_dispatcher.h>
+#ifdef __ROOIBOK__
+#include <fbl/ref_ptr.h>
+#endif
 
 enum class InterruptState {
   WAITING = 0,
@@ -44,6 +47,13 @@ class InterruptDispatcher : public SoloDispatcher<InterruptDispatcher, ZX_DEFAUL
   void InterruptHandler();
   zx_status_t Bind(fbl::RefPtr<PortDispatcher> port_dispatcher, uint64_t key);
   zx_status_t Unbind(fbl::RefPtr<PortDispatcher> port_dispatcher);
+#ifdef __ROOIBOK__
+  virtual zx_status_t BindVcpu(const fbl::RefPtr<class VcpuDispatcher>& vcpu, bool exclusive) {
+    return ZX_ERR_NOT_SUPPORTED;
+  }
+  virtual zx_status_t MaskPassthrough() { return ZX_ERR_NOT_SUPPORTED; }
+  virtual zx_status_t UnmaskPassthrough() { return ZX_ERR_NOT_SUPPORTED; }
+#endif
 
   void on_zero_handles() final;
 

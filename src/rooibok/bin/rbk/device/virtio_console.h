@@ -19,6 +19,7 @@ class Guest;
 class VirtioMmioConsole : public VirtioMmio {
  public:
   VirtioMmioConsole(const PhysMem& phys_mem, InterruptController* gic);
+  ~VirtioMmioConsole() override;
   zx_status_t Init(Guest* guest, zx::socket socket, async_dispatcher_t* dispatcher);
 
  private:

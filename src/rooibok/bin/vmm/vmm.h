@@ -10,6 +10,10 @@
 #include <lib/fidl/cpp/binding_set.h>
 #include <lib/fit/result.h>
 #include <lib/sys/cpp/component_context.h>
+#ifdef __ROOIBOK__
+#include <lib/zx/bti.h>
+#include <lib/zx/iommu.h>
+#endif
 
 #include "src/rooibok/bin/vmm/controller/virtio_balloon.h"
 #include "src/rooibok/bin/vmm/controller/virtio_block.h"
@@ -110,6 +114,9 @@ class Vmm : public fuchsia::virtualization::Guest {
   std::unique_ptr<VirtioSound> sound_;
 
 #ifdef __ROOIBOK__
+  zx::iommu smmu_;
+  zx::bti smmu_guest_;
+  std::vector<zx::bti> smmu_btis_;
   std::unique_ptr<VmlogStore> vmlog_store_;
   std::unique_ptr<Vmlog> vmlog_;
   std::unique_ptr<VirtioMmioConsole> mmio_console_;

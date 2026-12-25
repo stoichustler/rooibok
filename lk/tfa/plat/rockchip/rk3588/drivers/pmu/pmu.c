@@ -1321,26 +1321,16 @@ void rockchip_soc_sys_pd_pwr_dn_wfi(void)
 }
 
 #ifdef RK_BOARD_KEDGE2
-#define BOOT_BROM_DOWNLOAD	0xEF08A53C
-/* Same as u-boot-kedge2 CONFIG_ROCKCHIP_BOOT_MODE_REG. */
-#define RK3588_BOOT_MODE_REG	(PMU0GRF_BASE + 0x80)
-
 /*
- * [20261214] Disable RESET_OUT (PMIC NPOR on Edge2) so software reset is
- * one CRU first reset, and so a maskrom OS_REG request survives.
+ * Keep RESET_OUT off so software reset is one CRU first reset.
+ * Do not copy BOOT_BROM_DOWNLOAD into PMU1GRF OS_REG0 (RK3576 BROM
+ * path). Do not clear PMU hold: RK3576 does that so NPOR can reach
+ * the ROM; on Edge2 that NPOR is MCU FORCE_RST and wipes the flag
+ * in PMU0GRF that SPL reads.
  */
 static void rockchip_soc_soft_reset_check_rstout(void)
 {
-	uint32_t req = mmio_read_32(RK3588_BOOT_MODE_REG);
-
-	if (req == BOOT_BROM_DOWNLOAD) {
-		mmio_write_32(PMU1GRF_BASE + PMU1GRF_OS_REG(0), req);
-	}
-
 	mmio_write_32(PMU1SGRF_BASE + PMU1SGRF_SOC_CON(0), 0x00070000);
-	mmio_write_32(PMU0SGRF_BASE + PMU0_SGRF_SOC_CON(1), 0xffff0000);
-	mmio_write_32(PMU1SGRF_BASE + PMU1SGRF_SOC_CON(14), 0x00200000);
-	mmio_write_32(PMU1GRF_BASE + PMU1GRF_SOC_CON(7), 0x30000000);
 }
 #endif
 

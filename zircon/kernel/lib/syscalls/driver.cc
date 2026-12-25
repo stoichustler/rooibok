@@ -26,6 +26,9 @@
 #include <dev/iommu.h>
 #include <fbl/inline_array.h>
 #include <object/bus_transaction_initiator_dispatcher.h>
+#ifdef __ROOIBOK__
+#include <object/guest_dispatcher.h>
+#endif
 #include <object/handle.h>
 #include <object/interrupt_dispatcher.h>
 #include <object/interrupt_event_dispatcher.h>
@@ -285,6 +288,35 @@ zx_status_t sys_msi_create(zx_handle_t msi_alloc, uint32_t options, uint32_t msi
 zx_status_t sys_bti_create(zx_handle_t iommu, uint32_t options, uint64_t bti_id, zx_handle_t* out) {
   auto up = ProcessDispatcher::GetCurrent();
 
+#ifdef __ROOIBOK__
+  if (options == ZX_BTI_SET_GUEST) {
+    fbl::RefPtr<IommuDispatcher> iommu_dispatcher;
+    zx_status_t status =
+        up->handle_table().GetDispatcherWithRights(*up, iommu, ZX_RIGHT_NONE, &iommu_dispatcher);
+    if (status != ZX_OK) {
+      return status;
+    }
+    fbl::RefPtr<GuestDispatcher> guest;
+    status = up->handle_table().GetDispatcherWithRights(
+        *up, static_cast<zx_handle_t>(bti_id), ZX_RIGHT_NONE, &guest);
+    if (status != ZX_OK) {
+      return status;
+    }
+    status = iommu_dispatcher->iommu().SetGuest(ktl::move(guest));
+    if (status != ZX_OK) {
+      return status;
+    }
+    KernelHandle<BusTransactionInitiatorDispatcher> handle;
+    zx_rights_t rights;
+    status = BusTransactionInitiatorDispatcher::Create(ktl::move(iommu_dispatcher), 0, &handle,
+                                                       &rights);
+    if (status != ZX_OK) {
+      return status;
+    }
+    return up->MakeAndAddHandle(ktl::move(handle), rights, out);
+  }
+#endif
+
   if (options != 0) {
     return ZX_ERR_INVALID_ARGS;
   }
@@ -296,6 +328,13 @@ zx_status_t sys_bti_create(zx_handle_t iommu, uint32_t options, uint64_t bti_id,
   if (status != ZX_OK) {
     return status;
   }
+
+#ifdef __ROOIBOK__
+  status = iommu_dispatcher->iommu().AttachSid(static_cast<uint32_t>(bti_id));
+  if (status != ZX_OK && status != ZX_ERR_NOT_SUPPORTED) {
+    return status;
+  }
+#endif
 
   KernelHandle<BusTransactionInitiatorDispatcher> handle;
   zx_rights_t rights;
@@ -591,6 +630,30 @@ zx_status_t sys_interrupt_create(zx_handle_t src_obj, uint32_t src_num, uint32_t
 zx_status_t sys_interrupt_bind(zx_handle_t handle, zx_handle_t port_handle, uint64_t key,
                                uint32_t options) {
   LTRACEF("handle %x\n", handle);
+#ifdef __ROOIBOK__
+  if (options == ZX_INTERRUPT_BIND_VCPU || options == ZX_INTERRUPT_MASK ||
+      options == ZX_INTERRUPT_UNMASK) {
+    auto up = ProcessDispatcher::GetCurrent();
+    fbl::RefPtr<InterruptDispatcher> interrupt;
+    zx_status_t status =
+        up->handle_table().GetDispatcherWithRights(*up, handle, ZX_RIGHT_READ, &interrupt);
+    if (status != ZX_OK) {
+      return status;
+    }
+    if (options == ZX_INTERRUPT_MASK) {
+      return interrupt->MaskPassthrough();
+    }
+    if (options == ZX_INTERRUPT_UNMASK) {
+      return interrupt->UnmaskPassthrough();
+    }
+    fbl::RefPtr<VcpuDispatcher> vcpu;
+    status = up->handle_table().GetDispatcherWithRights(*up, port_handle, ZX_RIGHT_EXECUTE, &vcpu);
+    if (status != ZX_OK) {
+      return status;
+    }
+    return interrupt->BindVcpu(vcpu, key != 0);
+  }
+#endif
   if ((options != ZX_INTERRUPT_BIND) && (options != ZX_INTERRUPT_UNBIND)) {
     return ZX_ERR_INVALID_ARGS;
   }

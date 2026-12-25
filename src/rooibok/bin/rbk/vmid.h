@@ -106,6 +106,10 @@ struct GuestRam {
   std::vector<uint32_t> pcpu;
   uint32_t sched_policy = kSchedPolicyDefault;
   std::vector<GuestVmem> vmem;
+  uint64_t smmu_base = 0;
+  uint64_t smmu_size = 0;
+  // DTB `stream-ids`: either SID list, or one <base count> pair (count > 1).
+  std::vector<uint32_t> smmu_sids;
 };
 
 // First-bank window used for vmlog. Not the full reserved DRAM (aibox DRAM is

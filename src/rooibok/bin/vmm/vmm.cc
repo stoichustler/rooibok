@@ -24,6 +24,11 @@
 #include <zircon/status.h>
 #include <zircon/syscalls.h>
 #include <zircon/syscalls/hypervisor.h>
+#ifdef __ROOIBOK__
+#include <lib/zx/bti.h>
+#include <lib/zx/iommu.h>
+#include <zircon/syscalls/iommu.h>
+#endif
 
 #include <atomic>
 #include <unordered_map>
@@ -37,6 +42,7 @@
 #include "src/rooibok/bin/vmm/linux.h"
 #include "src/rooibok/bin/vmm/pci.h"
 #include "src/rooibok/bin/vmm/platform_device.h"
+#include "src/rooibok/bin/vmm/sysinfo.h"
 #include "src/rooibok/bin/vmm/uart.h"
 #include "src/rooibok/bin/vmm/zircon.h"
 
@@ -88,14 +94,19 @@ zx::socket DuplicateSocket(const zx::socket& socket) {
 }  // namespace
 
 Vmm::~Vmm() {
-  // Explicitly destroy the guest in the destructor to ensure it's the first object destroyed. The
-  // guest has ownership of VCPU threads that may attempt to access various other objects via the
-  // guest, and its destructor joins those threads avoiding any use after free problems.
-  guest_.reset();
 #ifdef __ROOIBOK__
+  // Join VCPUs first so they cannot touch devices, but keep guest DRAM mapped
+  // until mmio vsock/console have stopped walking virtqueue rings.
+  if (guest_) {
+    guest_->JoinVcpus();
+  }
   mmio_vsock_.reset();
   mmio_console_.reset();
   vmlog_.reset();
+#endif
+  // Guest owns VCPU threads that may access other objects; join them first.
+  guest_.reset();
+#ifdef __ROOIBOK__
   if (vmlog_store_) {
     vmlog_store_->Shutdown();
   }
@@ -209,10 +220,48 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
   }
 #ifdef __ROOIBOK__
 #if __aarch64__
+  guest_->set_interrupt_controller(interrupt_controller_.get());
+#endif
+#endif
+#ifdef __ROOIBOK__
+#if __aarch64__
   if (ram.has_value()) {
-    status = rooibok::BindVmemIrqs(interrupt_controller_.get(), ram->vmem);
+    status = interrupt_controller_->PassThroughInterrupts(rooibok::VmemIrqs(ram->vmem));
     if (status != ZX_OK) {
       return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+    }
+    if (ram->smmu_base != 0 && ram->smmu_size != 0) {
+      zx::resource iommu_resource;
+      status = get_iommu_resource(&iommu_resource);
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "Failed to get IOMMU resource";
+        return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+      }
+      zx_iommu_desc_smmuv3_t desc = {.mmio_phys = ram->smmu_base, .mmio_size = ram->smmu_size};
+      status = zx::iommu::create(iommu_resource, ZX_IOMMU_TYPE_ARM_SMMUV3, &desc, sizeof(desc),
+                                 &smmu_);
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "SMMU create 0x" << std::hex << ram->smmu_base;
+        return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+      }
+      status = zx::bti::create(smmu_, ZX_BTI_SET_GUEST, guest_->object().get(), &smmu_guest_);
+      if (status != ZX_OK) {
+        FX_PLOGS(ERROR, status) << "SMMU set_guest";
+        return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+      }
+      for (uint32_t sid : ram->smmu_sids) {
+        zx::bti bti;
+        status = zx::bti::create(smmu_, 0, sid, &bti);
+        if (status != ZX_OK) {
+          FX_PLOGS(ERROR, status) << "SMMU attach sid 0x" << std::hex << sid;
+          return fit::error(GuestError::DEVICE_INITIALIZATION_FAILURE);
+        }
+        smmu_btis_.push_back(std::move(bti));
+      }
+      if (!ram->smmu_sids.empty()) {
+        FX_LOGS(INFO) << "SMMU attach 0x" << std::hex << ram->smmu_sids.front() << "+0x"
+                      << ram->smmu_sids.size();
+      }
     }
   }
 #endif
@@ -477,7 +526,6 @@ fit::result<GuestError> Vmm::Initialize(GuestConfig cfg, ::sys::ComponentContext
   // FIT load uses the host DRAM mapping, including the last 1 MiB that
   // Vmlog::Initialize unmaps. Load first.
   if (rooibok_kind.has_value()) {
-    FX_LOGS(INFO) << "load FIT";
     status = setup_bootloader(&cfg, guest_->phys_mem(), dev_mem, guest_->memory_regions(),
                               platform_devices_, &entry_, &boot_ptr_);
     if (status != ZX_OK) {

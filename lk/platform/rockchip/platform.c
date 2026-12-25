@@ -109,6 +109,10 @@ void platform_init(void) {
     if (rk_mmc_init() != NO_ERROR) {
         dprintf(INFO, "rockchip: eMMC not ready (SPL may not have left it on)\n");
     }
+#ifdef RK_BOARD_KEDGE2
+    /* u-boot-kedge2 rk_board_init: gpio set 130 (VCC 5V). No MCU I2C. */
+    kedge2_mcu_init();
+#endif
 #if WITH_SMP
     if (fdt) {
         fdtwalk_setup_cpus_arm(fdt);
@@ -117,11 +121,6 @@ void platform_init(void) {
 }
 
 void platform_halt(platform_halt_action suggested_action, platform_halt_reason reason) {
-#ifdef RK_BOARD_KEDGE2
-    if (suggested_action == HALT_ACTION_REBOOT) {
-        kedge2_mcu_rstctrl_float();
-    }
-#endif
     platform_halt_default(suggested_action, reason, &psci_system_reset, &psci_system_off);
 }
 
@@ -157,10 +156,7 @@ static int cmd_rbrom(int argc, const console_cmd_args *argv) {
     mmio_write32(boot_mode, BOOT_BROM_DOWNLOAD);
     __asm__ volatile("dsb sy" ::: "memory");
     uart_drain();
-#ifdef RK_BOARD_KEDGE2
-    kedge2_mcu_rstctrl_float();
-#endif
-    /* TF-A copies the flag and disables NPOR, then CRU first reset. */
+    /* u-boot-kedge2 do_reboot_brom: flag, then PSCI. */
     psci_system_reset();
     return 0;
 }

@@ -21,6 +21,9 @@ DECLARE_SINGLETON_SPINLOCK(pdev_lock);
 struct int_handler_struct {
   interrupt_handler_t handler TA_GUARDED(pdev_lock::Get()) = nullptr;
   ktl::atomic<bool> permanent = false;
+#ifdef __ROOIBOK__
+  ktl::atomic<bool> passthrough = false;
+#endif
 };
 
 struct int_handler_struct int_handler_table[MAX_INTERRUPTS];
@@ -89,6 +92,22 @@ zx_status_t register_int_handler(interrupt_vector_t vector, interrupt_handler_t 
 zx_status_t register_permanent_int_handler(interrupt_vector_t vector, interrupt_handler_t handler) {
   return register_int_handler_common(vector, ktl::move(handler), true);
 }
+
+#ifdef __ROOIBOK__
+void interrupt_mark_passthrough(interrupt_vector_t vector, bool passthrough) {
+  if (vector >= MAX_INTERRUPTS) {
+    return;
+  }
+  pdev_get_int_handler(vector)->passthrough.store(passthrough, ktl::memory_order_relaxed);
+}
+
+bool interrupt_is_passthrough(interrupt_vector_t vector) {
+  if (vector >= MAX_INTERRUPTS) {
+    return false;
+  }
+  return pdev_get_int_handler(vector)->passthrough.load(ktl::memory_order_relaxed);
+}
+#endif
 
 bool pdev_invoke_int_if_present(interrupt_vector_t vector) {
   auto h = pdev_get_int_handler(vector);

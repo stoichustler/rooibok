@@ -72,12 +72,50 @@ int whichprompt;		/* 1 == PS1, 2 == PS2 */
 static char *pending_line;
 static size_t pending_line_index;
 static size_t pending_line_length;
+#ifdef __ROOIBOK__
+static int defer_prompt;
+#endif
 #endif
 
 STATIC void pushfile(void);
 static int preadfd(void);
 static void setinputfd(int fd, int push);
 static int preadbuffer(void);
+
+#ifdef __ROOIBOK__
+#ifdef USE_LINENOISE
+/* After a command, wait for Enter before linenoise redraws PS1. */
+static void wait_for_enter(void)
+{
+	char ch;
+	ssize_t n;
+
+	for (;;) {
+		n = read(0, &ch, 1);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return;
+		}
+		if (n == 0)
+			return;
+		if (ch == '\n' || ch == '\r') {
+			if (ch == '\r') {
+				int flags = fcntl(0, F_GETFL, 0);
+				if (flags >= 0) {
+					fcntl(0, F_SETFL, flags | O_NONBLOCK);
+					n = read(0, &ch, 1);
+					fcntl(0, F_SETFL, flags);
+					(void)n;
+				}
+			}
+			write(1, "\n", 1);
+			return;
+		}
+	}
+}
+#endif
+#endif
 
 #ifdef mkinit
 INCLUDE <stdio.h>
@@ -157,10 +195,20 @@ retry:
 			// properly save the string and then free it,
 			// or it will be clobbered.
 			prompt = savestr(getprompt(NULL));
+#ifdef __ROOIBOK__
+			if (defer_prompt && whichprompt == 1) {
+				wait_for_enter();
+				defer_prompt = 0;
+			}
+#endif
 			pending_line = linenoise(prompt);
 			if (pending_line) {
 				pending_line_index = 0u;
 				pending_line_length = strlen(pending_line);
+#ifdef __ROOIBOK__
+				if (pending_line_length > 0)
+					defer_prompt = 1;
+#endif
 				pending_line[pending_line_length] = '\n';
 				pending_line_length += 1;
 			}

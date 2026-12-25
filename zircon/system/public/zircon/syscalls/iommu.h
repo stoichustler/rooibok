@@ -17,6 +17,14 @@ __BEGIN_CDECLS
 // Values for the |type| argument of the zx_iommu_create() syscall.
 #define ZX_IOMMU_TYPE_DUMMY 0
 #define ZX_IOMMU_TYPE_INTEL 1
+#ifdef __ROOIBOK__
+#define ZX_IOMMU_TYPE_ARM_SMMUV3 2
+
+typedef struct zx_iommu_desc_smmuv3 {
+  uint64_t mmio_phys;
+  uint64_t mmio_size;
+} zx_iommu_desc_smmuv3_t;
+#endif
 
 // Data structures for creating a dummy IOMMU instance
 typedef struct zx_iommu_desc_dummy {

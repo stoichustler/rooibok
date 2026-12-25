@@ -107,6 +107,8 @@
 				pcie-apb@fe190000 {
 					compatible = "rooibok,vmem-mmio";
 					reg = <0x0 0xfe190000 0x0 0x10000>;
+					/* GIC INTIDs: SPI 253-249 = 285-281 (sys, pmc, msg, legacy, err). */
+					interrupts = <285 284 283 282 281>;
 				};
 				pcie-cfg@f4000000 {
 					compatible = "rooibok,vmem-mmio";
@@ -120,6 +122,42 @@
 					compatible = "rooibok,vmem-mmio";
 					reg = <0xa 0x41000000 0x0 0x400000>;
 				};
+				/* Do not map CRU: guest CLK_OF_DECLARE of
+				 * rockchip,rk3588-cru hangs UOS after pid_max. */
+				php-grf@fd5b0000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfd5b0000 0x0 0x1000>;
+				};
+				pipe-phy0-grf@fd5bc000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfd5bc000 0x0 0x1000>;
+				};
+				ioc@fd5f0000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfd5f0000 0x0 0x10000>;
+				};
+				gpio0@fd8a0000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfd8a0000 0x0 0x1000>;
+					interrupts = <309>; /* SPI 277 */
+				};
+				gpio3@fec40000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfec40000 0x0 0x1000>;
+					interrupts = <312>; /* SPI 280 */
+				};
+				combphy0@fee00000 {
+					compatible = "rooibok,vmem-mmio";
+					reg = <0x0 0xfee00000 0x0 0x1000>;
+				};
+			};
+			/* Host-owned MMU-600. Do not map into the guest.
+			 * pcie2x1l2 msi-map 0x4000/0x1000. STE CFG=bypass
+			 * (identity GPA=HPA; SMMU cannot snoop). */
+			smmu {
+				compatible = "rooibok,vsmmu";
+				reg = <0x0 0xfc900000 0x0 0x200000>;
+				stream-ids = <0x4000 0x1000>;
 			};
 		};
 

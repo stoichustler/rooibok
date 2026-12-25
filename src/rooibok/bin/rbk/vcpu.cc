@@ -7,22 +7,16 @@
 #include <fuchsia/scheduler/deprecated/cpp/fidl.h>
 #include <lib/fdio/directory.h>
 #include <lib/syslog/cpp/macros.h>
-#include <lib/zx/interrupt.h>
 #include <lib/zx/profile.h>
 #include <lib/zx/thread.h>
 #include <lib/zx/vmo.h>
 #include <zircon/syscalls.h>
 
 #include <mutex>
-#include <thread>
 #include <vector>
 
 #include "src/rooibok/bin/vmm/guest.h"
 #include "src/rooibok/bin/vmm/sysinfo.h"
-
-#if __aarch64__
-#include "src/rooibok/bin/vmm/arch/arm64/gic_distributor.h"
-#endif
 
 namespace rooibok {
 namespace {
@@ -36,25 +30,6 @@ struct MappedVmem {
 
 std::mutex g_map_lock;
 std::vector<MappedVmem> g_mapped;
-
-#if __aarch64__
-void VmemIrqLoop(zx::interrupt interrupt, GicDistributor* gic, uint32_t vector) {
-  for (;;) {
-    zx_status_t status = interrupt.wait(nullptr);
-    if (status == ZX_ERR_CANCELED) {
-      return;
-    }
-    if (status != ZX_OK) {
-      FX_PLOGS(ERROR, status) << "Vmem irq " << vector << " wait";
-      return;
-    }
-    status = gic->Interrupt(vector);
-    if (status != ZX_OK) {
-      FX_PLOGS(WARNING, status) << "Vmem irq " << vector << " inject";
-    }
-  }
-}
-#endif
 
 }  // namespace
 
@@ -151,30 +126,12 @@ zx_status_t MapVmem(Guest* guest, const std::vector<GuestVmem>& vmem) {
 }
 
 #if __aarch64__
-zx_status_t BindVmemIrqs(GicDistributor* gic, const std::vector<GuestVmem>& vmem) {
-  if (vmem.empty()) {
-    return ZX_OK;
-  }
-  zx::resource irq_resource;
-  zx_status_t status = get_irq_resource(&irq_resource);
-  if (status != ZX_OK) {
-    FX_PLOGS(ERROR, status) << "Failed to get IRQ resource";
-    return status;
-  }
-
+std::vector<uint32_t> VmemIrqs(const std::vector<GuestVmem>& vmem) {
+  std::vector<uint32_t> irqs;
   for (const auto& window : vmem) {
-    for (uint32_t vector : window.irqs) {
-      zx::interrupt interrupt;
-      status = zx::interrupt::create(irq_resource, vector, 0, &interrupt);
-      if (status != ZX_OK) {
-        FX_PLOGS(ERROR, status) << "Vmem " << window.name << " irq " << vector;
-        return status;
-      }
-      std::thread(VmemIrqLoop, std::move(interrupt), gic, vector).detach();
-      FX_LOGS(INFO) << "Vmem " << window.name << " irq " << vector;
-    }
+    irqs.insert(irqs.end(), window.irqs.begin(), window.irqs.end());
   }
-  return ZX_OK;
+  return irqs;
 }
 #endif
 

@@ -337,6 +337,7 @@ ifneq ($(LK_TEE_PROJECT),)
 endif
 	@$(MAKE) -C "$(LK_DIR)/tfa" -j$(JOBS) \
 	  PLAT=$(TFA_PLAT) \
+	  RK_BOARD=$(BOARD) \
 	  CROSS_COMPILE="$(LK_GCC)" \
 	  BUILD_BASE="$(LK_OUT)/tfa" \
 	  ENABLE_LTO=0 $(TFA_FLAGS) \

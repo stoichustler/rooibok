@@ -88,6 +88,9 @@ class GuestManager : public fuchsia::virtualization::GuestManager {
                           bool balloon_enabled, LaunchCallback callback);
   void HandleRunResult(::fuchsia::virtualization::GuestLifecycle_Run_Result result);
   void HandleGuestStopped(fit::result<::fuchsia::virtualization::GuestError> err);
+#ifdef __ROOIBOK__
+  void Relaunch();
+#endif
 
   async_dispatcher_t* dispatcher_;
   sys::ComponentContext* context_;
@@ -119,6 +122,11 @@ class GuestManager : public fuchsia::virtualization::GuestManager {
   // down is an asynchronous process, so multiple penidng callbacks can be registered while the
   // guest spins down.
   std::vector<ForceShutdownCallback> pending_force_shutdowns_;
+#ifdef __ROOIBOK__
+  // Clone of the last successful launch config. Used to Create+Run again after
+  // a guest PSCI SYSTEM_RESET. Handles are duplicated at Launch.
+  fuchsia::virtualization::GuestConfig saved_config_;
+#endif
 };
 
 #endif  // SRC_VIRTUALIZATION_BIN_GUEST_MANAGER_GUEST_MANAGER_H_

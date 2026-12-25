@@ -32,7 +32,10 @@ loads GPT `uos`. AIBox is `#vmm-aibox` on `.aibox`.
    `0xffff32000`, virtio-mmio console at `0xffff33000` (hvc0 TTY,
    SPI 0), and virtio-mmio vsock at `0xffff34000` (SPI 1). printk is
    `console=vmlog0`; `rbk vcon` is the hvc0 TTY. UOS identity-maps SoC
-   PCIe for WiFi; AIBOX identity-maps NPU. UOS CID is 3, AIBOX CID is 4.
+   PCIe plus PHY/GPIO; host vmem binds PCIe/GPIO SPIs (INTID 281+).
+   Host MMU-600 (`0xfc900000`) attaches listed SIDs as S2_TRANS.
+   AIBOX
+   identity-maps NPU. UOS CID is 3, AIBOX CID is 4.
    Guest-to-guest vsock is spliced by `fuchsia.rooibok.ivc.Hub` in
    `rooibok_vmm` (host CID 2).
 3. Reads GPT `uos` from fshost `/block/uos` into `0x24000000`.

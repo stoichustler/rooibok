@@ -371,10 +371,21 @@ typedef struct zx_iovec {
 #define ZX_INTERRUPT_MODE_MASK       ((uint32_t)0xe)
 #define ZX_INTERRUPT_VIRTUAL         ((uint32_t)0x10)
 #define ZX_INTERRUPT_TIMESTAMP_MONO  ((uint32_t)1u << 6)
+#ifdef __ROOIBOK__
+// Guest-owned SPI: host EOI drops priority only; guest DIR. Not 0x20
+// (ZX_INTERRUPT_WAKE_VECTOR in syscalls-next.h).
+#define ZX_INTERRUPT_PASSTHROUGH     ((uint32_t)0x80u)
+#endif
 
 // interrupt_bind flags
 #define ZX_INTERRUPT_BIND            ((uint32_t)0x0u)
 #define ZX_INTERRUPT_UNBIND          ((uint32_t)0x1u)
+#ifdef __ROOIBOK__
+#define ZX_INTERRUPT_BIND_VCPU       ((uint32_t)0x2u)
+#define ZX_INTERRUPT_MASK            ((uint32_t)0x3u)
+#define ZX_INTERRUPT_UNMASK          ((uint32_t)0x4u)
+#define ZX_BTI_SET_GUEST             ((uint32_t)0x1u)
+#endif
 
 // Preallocated virtual interrupt slot, typically used for signaling interrupt threads to exit.
 #define ZX_INTERRUPT_SLOT_USER              ((uint32_t)62u)

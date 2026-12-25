@@ -148,36 +148,16 @@ impl GuestConsole {
     }
 
     pub async fn run_with_stdio(self) -> Result<()> {
-        // Ctrl+C must reach the guest as 0x03, not SIGINT on rbk. Raw PTY
-        // (when stdin is a pty) plus SIG_IGN. Ctrl+D still detaches.
+        // Ctrl+C must reach the guest as 0x03, not SIGINT on rbk. FEATURE_RAW
+        // turns ISIG off on a pty. Do not call libc::signal or libc::isatty:
+        // those relocs crash rbk at startup (dynlink error -> vfprintf, x18=0).
+        // Ctrl+D still detaches.
         let _raw = raw_stdin_guard();
-        let _sigint = IgnoreSigint::enter();
         self.run(
             GuestConsole::get_unblocked_stdio(Stdio::Stdin),
             GuestConsole::get_unblocked_stdio(Stdio::Stdout),
         )
         .await
-    }
-}
-
-struct IgnoreSigint {
-    prev: libc::sighandler_t,
-}
-
-impl IgnoreSigint {
-    fn enter() -> Self {
-        unsafe {
-            let prev = libc::signal(libc::SIGINT, libc::SIG_IGN);
-            Self { prev: prev as libc::sighandler_t }
-        }
-    }
-}
-
-impl Drop for IgnoreSigint {
-    fn drop(&mut self) {
-        unsafe {
-            libc::signal(libc::SIGINT, self.prev);
-        }
     }
 }
 
@@ -201,9 +181,9 @@ struct RawStdin {
 #[cfg(target_os = "fuchsia")]
 impl RawStdin {
     fn new() -> Option<Self> {
-        if unsafe { libc::isatty(std::io::stdin().as_raw_fd()) } == 0 {
-            return None;
-        }
+        // Do not call libc::isatty: rbk's reloc of that symbol crashes at
+        // startup (dynlink error -> vfprintf with x18=0). clone_channel
+        // fails for a non-pty stdin.
         let channel = fdio::clone_channel(&std::io::stdin()).ok()?;
         let pty = fidl_fuchsia_hardware_pty::DeviceSynchronousProxy::new(channel);
         let (status, previous_feature) =

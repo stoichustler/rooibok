@@ -66,7 +66,7 @@ constexpr uint64_t kPciEcamBase = 0x808100000;
 constexpr uint64_t kPciEcamSize = 0x100000;
 constexpr uint64_t kPciMmioBarBase = 0x808200000;
 constexpr uint64_t kPciMmioBarSize = 0x100000;
-constexpr uint32_t kMaxSpi = 256;
+constexpr uint32_t kMaxSpi = 1024;
 #if __aarch64__
 constexpr uint32_t kMaxVcpus = 8;
 #else
@@ -276,13 +276,39 @@ std::optional<GuestRam> ParseGuest(const void* fdt, int node) {
         for (int i = 0; i < cells; ++i) {
           const uint32_t irq = fdt32_to_cpu(irqs[i]);
           if (irq >= kMaxSpi) {
-            FX_LOGS(ERROR) << "rooibok vmem " << window.name << " irq " << irq << " >= 256";
+            FX_LOGS(ERROR) << "rooibok vmem " << window.name << " irq " << irq << " >= 1024";
             return std::nullopt;
           }
           window.irqs.push_back(irq);
         }
       }
       ram.vmem.push_back(std::move(window));
+    }
+  }
+
+  const int smmu = fdt_subnode_offset(fdt, node, "smmu");
+  if (smmu >= 0) {
+    if (!PropAddrSize(fdt, smmu, "reg", &ram.smmu_base, &ram.smmu_size) || ram.smmu_size == 0) {
+      FX_LOGS(ERROR) << "rooibok smmu missing reg";
+      return std::nullopt;
+    }
+    int sid_len = 0;
+    const fdt32_t* sids =
+        static_cast<const fdt32_t*>(fdt_getprop(fdt, smmu, "stream-ids", &sid_len));
+    if (sids && sid_len > 0) {
+      const int cells = sid_len / static_cast<int>(sizeof(fdt32_t));
+      if (cells == 2 && fdt32_to_cpu(sids[1]) > 1 && fdt32_to_cpu(sids[1]) <= 0x2000) {
+        const uint32_t base = fdt32_to_cpu(sids[0]);
+        const uint32_t count = fdt32_to_cpu(sids[1]);
+        ram.smmu_sids.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+          ram.smmu_sids.push_back(base + i);
+        }
+      } else {
+        for (int i = 0; i < cells; ++i) {
+          ram.smmu_sids.push_back(fdt32_to_cpu(sids[i]));
+        }
+      }
     }
   }
 

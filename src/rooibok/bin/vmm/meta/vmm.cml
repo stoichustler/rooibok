@@ -62,6 +62,7 @@
         {
             protocol: [
                 "fuchsia.kernel.HypervisorResource",
+                "fuchsia.kernel.IommuResource",
                 "fuchsia.kernel.IrqResource",
                 "fuchsia.kernel.MmioResource",
                 "fuchsia.kernel.VmexResource",

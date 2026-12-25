@@ -25,9 +25,14 @@ I follow `coding`. On top of that:
    I wait. I start implementing only after you confirm that plan.
    For these trees, this overrides the coding skill's "if the request is clear, implement".
 2. Product-required change: I keep the original path and wrap the Rooibok path with `__ROOIBOK__`.
+   For Rust, I wrap with `rooibok` (`#[cfg(rooibok)]`), not `__ROOIBOK__`.
+   I enable it with a GN `config()` (`rustflags = [ "--cfg=rooibok" ]`) and `configs += [ ":rooibok" ]`.
+   I do not set `rustflags` on `rustc_binary`; that template does not forward them.
 3. Debug-only change: I wrap with `__DEBUG__` so it can be stripped later.
 4. Board-specific code: I put it under that board's directory. I do not change generic code every board uses. If a generic file must branch, I wrap with `__${BOARD}__` (example: `__qemu__`, `__kedge2__`, `__zero3w__`).
-5. try to put most codes tight in src/rooibok/ for src, zircon/kernel/hypervisor/rooibok/ for zircon, if must, follow 4.
+5. I put Rooibok-specific code in one place, not scattered through the tree:
+   `src/rooibok/` for `src/`, `zircon/kernel/hypervisor/rooibok/` for `zircon/`.
+   If a change cannot live there, I follow 2 and 4: keep the original path and wrap with `__ROOIBOK__` (Rust: `rooibok`); board-only code goes under that board's directory, or is wrapped with `__${BOARD}__` if a shared file must branch.
 
 ## Compilation
 

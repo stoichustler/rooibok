@@ -7,6 +7,10 @@ import("//build/rust/rustc_binary.gni")
 import("//build/toolchain/concurrent_jobs.gni")
 import("//src/storage/fshost/fshost.gni")
 
+config("rooibok") {
+  rustflags = [ "--cfg=rooibok" ]
+}
+
 # This is only used for generating the structured configuration library, as the
 # main cml is produced by assembly.
 fshost_cml("fshost_for_config_lib.cml") {
@@ -115,7 +119,10 @@ rustc_binary("fshost") {
     "src/watcher.rs",
   ]
   with_unit_tests = true
-  configs += [ "//build/config/rust:bootfs" ]
+  configs += [
+    ":rooibok",
+    "//build/config/rust:bootfs",
+  ]
 
   # As this is a large binary that uses many resources to compile (and takes minutes when LTO is
   # enabled, shift it to the large RBE worker pool)

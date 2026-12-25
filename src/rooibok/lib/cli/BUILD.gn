@@ -25,7 +25,6 @@ rustc_library("guest_cli") {
     "//third_party/rust_crates:futures",
     "//third_party/rust_crates:prettytable-rs",
     "//third_party/rust_crates:serde",
-    "//third_party/rust_crates:libc",
   ]
 
   if (is_fuchsia) {
@@ -33,7 +32,6 @@ rustc_library("guest_cli") {
       "//sdk/fidl/fuchsia.hardware.pty:fuchsia.hardware.pty_rust",
       "//sdk/lib/fdio",
       "//src/lib/fdio/rust:fdio",
-      "//src/lib/fuchsia-component",
       "//sdk/rust/zx",
     ]
   }

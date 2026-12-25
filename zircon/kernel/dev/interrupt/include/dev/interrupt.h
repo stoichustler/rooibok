@@ -109,6 +109,12 @@ uint32_t interrupt_get_max_vector();
 
 bool is_valid_interrupt(interrupt_vector_t vector, uint32_t flags);
 
+#ifdef __ROOIBOK__
+// Guest-owned SPI: host EOIR must not DIR; ICH_LR HARDWARE is set.
+void interrupt_mark_passthrough(interrupt_vector_t vector, bool passthrough);
+bool interrupt_is_passthrough(interrupt_vector_t vector);
+#endif
+
 interrupt_vector_t remap_interrupt(interrupt_vector_t vector);
 
 // sends an inter-processor interrupt

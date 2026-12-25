@@ -67,10 +67,18 @@ enum class GicdRegister : uint64_t {
     IGROUP31      = 0x0FC,
     ISENABLE0     = 0x100,
     ISENABLE1     = 0x104,
+#ifdef __ROOIBOK__
+    ISENABLE31    = 0x17c,
+#else
     ISENABLE7     = 0x11c,
+#endif
     ICENABLE0     = 0x180,
     ICENABLE1     = 0x184,
+#ifdef __ROOIBOK__
+    ICENABLE31    = 0x1fc,
+#else
     ICENABLE7     = 0x19c,
+#endif
     ICPEND0       = 0x280,
     ICPEND15      = 0x2bc,
     ICFG0         = 0xc00,
@@ -311,7 +319,11 @@ zx_status_t GicDistributor::Read(uint64_t addr, IoValue* value) {
       std::lock_guard<std::mutex> lock(mutex_);
       return redistributors_[id].Read(static_cast<uint64_t>(GicrRegister::ISENABLE0), value);
     }
+#ifdef __ROOIBOK__
+    case GicdRegister::ISENABLE1... GicdRegister::ISENABLE31: {
+#else
     case GicdRegister::ISENABLE1... GicdRegister::ISENABLE7: {
+#endif
       std::lock_guard<std::mutex> lock(mutex_);
       const uint8_t* enable = &enabled_[addr - static_cast<uint64_t>(GicdRegister::ISENABLE1)];
       value->u32 = *reinterpret_cast<const uint32_t*>(enable);
@@ -459,10 +471,26 @@ zx_status_t GicDistributor::Write(uint64_t addr, const IoValue& value) {
       std::lock_guard<std::mutex> lock(mutex_);
       return redistributors_[id].Write(static_cast<uint64_t>(GicrRegister::ISENABLE0), value);
     }
+#ifdef __ROOIBOK__
+    case GicdRegister::ISENABLE1... GicdRegister::ISENABLE31: {
+#else
     case GicdRegister::ISENABLE1... GicdRegister::ISENABLE7: {
+#endif
       std::lock_guard<std::mutex> lock(mutex_);
       uint8_t* enable = &enabled_[addr - static_cast<uint64_t>(GicdRegister::ISENABLE1)];
+      const uint32_t newly = value.u32 & ~*reinterpret_cast<uint32_t*>(enable);
       *reinterpret_cast<uint32_t*>(enable) |= value.u32;
+#ifdef __ROOIBOK__
+      const uint32_t base =
+          static_cast<uint32_t>((addr - static_cast<uint64_t>(GicdRegister::ISENABLE0)) * 8);
+      for (uint32_t bit = 0; bit < 32; ++bit) {
+        if (newly & (1u << bit)) {
+          UnmaskInterrupt(base + bit);
+        }
+      }
+#else
+      (void)newly;
+#endif
       return ZX_OK;
     }
     case GicdRegister::ICENABLE0: {
@@ -470,10 +498,26 @@ zx_status_t GicDistributor::Write(uint64_t addr, const IoValue& value) {
       std::lock_guard<std::mutex> lock(mutex_);
       return redistributors_[id].Write(static_cast<uint64_t>(GicrRegister::ICENABLE0), value);
     }
+#ifdef __ROOIBOK__
+    case GicdRegister::ICENABLE1... GicdRegister::ICENABLE31: {
+#else
     case GicdRegister::ICENABLE1... GicdRegister::ICENABLE7: {
+#endif
       std::lock_guard<std::mutex> lock(mutex_);
       uint8_t* enable = &enabled_[addr - static_cast<uint64_t>(GicdRegister::ICENABLE1)];
+#ifdef __ROOIBOK__
+      const uint32_t clearing = value.u32 & *reinterpret_cast<uint32_t*>(enable);
+#endif
       *reinterpret_cast<uint32_t*>(enable) &= ~value.u32;
+#ifdef __ROOIBOK__
+      const uint32_t base =
+          static_cast<uint32_t>((addr - static_cast<uint64_t>(GicdRegister::ICENABLE0)) * 8);
+      for (uint32_t bit = 0; bit < 32; ++bit) {
+        if (clearing & (1u << bit)) {
+          MaskInterrupt(base + bit);
+        }
+      }
+#endif
       return ZX_OK;
     }
     case GicdRegister::CTL: {
@@ -539,6 +583,75 @@ zx_status_t GicDistributor::Write(uint64_t addr, const IoValue& value) {
 #endif
   }
 }
+
+#ifdef __ROOIBOK__
+zx_status_t GicDistributor::PassThroughInterrupts(const std::vector<uint32_t>& vectors) {
+  if (vectors.empty()) {
+    return ZX_OK;
+  }
+  zx::resource irq_resource;
+  zx_status_t status = get_irq_resource(&irq_resource);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "Failed to get IRQ resource";
+    return status;
+  }
+  for (uint32_t vector : vectors) {
+    if (vector < kSpiBase || vector >= kNumInterrupts) {
+      FX_LOGS(ERROR) << "passthrough irq " << vector << " out of range";
+      return ZX_ERR_OUT_OF_RANGE;
+    }
+    zx::interrupt interrupt;
+    status = zx::interrupt::create(irq_resource, vector, ZX_INTERRUPT_PASSTHROUGH, &interrupt);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "passthrough create irq " << vector;
+      return status;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    interrupts_.emplace(vector, std::move(interrupt));
+    FX_LOGS(INFO) << "passthrough irq " << vector;
+  }
+  return ZX_OK;
+}
+
+zx_status_t GicDistributor::RegisterVcpu(uint8_t vcpu_num, Vcpu* vcpu) {
+  if (vcpu_num >= 8 || vcpu == nullptr) {
+    return ZX_ERR_OUT_OF_RANGE;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (vcpus_[vcpu_num] != nullptr) {
+    return ZX_ERR_ALREADY_EXISTS;
+  }
+  vcpus_[vcpu_num] = vcpu;
+  if (vcpu_num != 0) {
+    return ZX_OK;
+  }
+  for (auto& it : interrupts_) {
+    zx_status_t status = it.second.bind_vcpu(vcpu->object().get(), /*exclusive=*/true);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "bind_vcpu irq " << it.first << " vcpu "
+                              << static_cast<int>(vcpu_num);
+      return status;
+    }
+  }
+  return ZX_OK;
+}
+
+zx_status_t GicDistributor::MaskInterrupt(uint32_t vector) {
+  auto it = interrupts_.find(vector);
+  if (it == interrupts_.end()) {
+    return ZX_OK;
+  }
+  return it->second.mask();
+}
+
+zx_status_t GicDistributor::UnmaskInterrupt(uint32_t vector) {
+  auto it = interrupts_.find(vector);
+  if (it == interrupts_.end()) {
+    return ZX_OK;
+  }
+  return it->second.unmask();
+}
+#endif
 
 zx_status_t GicDistributor::ConfigureZbi(cpp20::span<std::byte> zbi) const {
   const uint64_t gicd =

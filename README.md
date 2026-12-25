@@ -1,4 +1,6 @@
-# Rooibok (Fuchsia OS F29.1)
+# Rooibok
+
+Fuchsia OS F29.1 port.
 
 To compile rooibok, rooibok-sdk is needed.
 
@@ -13,6 +15,8 @@ rooibok-sdk
 - [x] QEMU ARM64
 - [x] Khadas Edge2 (8G RAM, 32G eMMC)
 - [ ] Radax Zero 3W
+
+- [x] llama2.c port on rooibok
 
 Refer to [rooibok.md](src/rooibok/notes/rooibok.md) for more.
 

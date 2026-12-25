@@ -160,6 +160,7 @@ config("config") {
     "USE_GLIBC_STDIO",
     "USE_LINENOISE",
     "_GNU_SOURCE",
+    "__ROOIBOK__",
   ]
   include_dirs = [ "src" ]
   cflags = [

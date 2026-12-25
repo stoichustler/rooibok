@@ -12,6 +12,7 @@
 
 #include <arch/hypervisor.h>
 #include <arch/ops.h>
+#include <dev/interrupt.h>
 #include <dev/interrupt/arm_gic_common.h>
 #include <dev/interrupt/arm_gic_hw_interface.h>
 #include <hypervisor/aspace.h>
@@ -104,7 +105,12 @@ static void gich_maybe_interrupt(GichState* gich_state, IchState* ich_state) {
       }
     }
 
+#ifdef __ROOIBOK__
+    ich_state->lr[lr_index] =
+        gic_get_lr_from_vector(prio, state, vector, interrupt_is_passthrough(vector));
+#else
     ich_state->lr[lr_index] = gic_get_lr_from_vector(prio, state, vector);
+#endif
     elrsr &= ~(1u << lr_index);
   }
 }

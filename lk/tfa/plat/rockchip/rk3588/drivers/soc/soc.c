@@ -76,10 +76,7 @@ static void system_reset_init(void)
 	mmio_write_32(PMU1GRF_BASE + PMU1GRF_SOC_CON(1), 0xffffffff);
 
 #ifdef RK_BOARD_KEDGE2
-	/*
-	 * [20261214] All RESET_OUT off. Edge2 RESET_OUT is PMIC NPOR.
-	 * Same 0x00070000 as rockchip_soc_soft_reset_check_rstout.
-	 */
+	/* RESET_OUT off. Edge2 RESET_OUT is PMIC NPOR. */
 	mmio_write_32(PMU1SGRF_BASE + PMU1SGRF_SOC_CON(0), 0x00070000);
 #else
 	/* enable first/tsadc/wdt reset output */
@@ -111,5 +108,10 @@ void plat_rockchip_soc_init(void)
 	timer_hp_init();
 	system_reset_init();
 	sgrf_init();
+#ifdef RK_BOARD_KEDGE2
+	/* After sgrf_init: RESET_OUT still off, GPIO0_A1 still GPIO. */
+	mmio_write_32(PMU1SGRF_BASE + PMU1SGRF_SOC_CON(0), 0x00070000);
+	mmio_write_32(PMU0IOC_BASE + 0x0, 0x00f00000);
+#endif
 	rockchip_init_scmi_server();
 }

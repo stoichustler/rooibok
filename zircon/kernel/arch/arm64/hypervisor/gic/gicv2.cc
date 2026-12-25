@@ -97,10 +97,22 @@ static void gicv2_write_gich_state(IchState* state, uint32_t hcr) {
 
 static uint32_t gicv2_default_gich_vmcr() { return GICH_VMCR_VPMR | GICH_VMCR_VENG0; }
 
+#ifdef __ROOIBOK__
+static uint64_t gicv2_get_lr_from_vector(uint8_t prio, InterruptState state, uint32_t vector,
+                                         bool hw) {
+  uint64_t lr = (static_cast<uint64_t>(state) << GICH_LR_PENDING_BIT) | GICH_LR_PRIORITY(prio) |
+                GICH_LR_VIRTUAL_ID(vector);
+  if (hw) {
+    lr |= GICH_LR_HARDWARE | GICH_LR_PHYSICAL_ID(vector);
+  }
+  return lr;
+}
+#else
 static uint64_t gicv2_get_lr_from_vector(uint8_t prio, InterruptState state, uint32_t vector) {
   return (static_cast<uint64_t>(state) << GICH_LR_PENDING_BIT) | GICH_LR_PRIORITY(prio) |
          GICH_LR_VIRTUAL_ID(vector);
 }
+#endif
 
 static uint32_t gicv2_get_vector_from_lr(uint64_t lr, InterruptState* state) {
   *state = static_cast<InterruptState>(BITS_SHIFT(lr, GICH_LR_ACTIVE_BIT, GICH_LR_PENDING_BIT));

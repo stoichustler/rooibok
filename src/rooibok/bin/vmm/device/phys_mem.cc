@@ -5,9 +5,24 @@
 #include "src/rooibok/bin/vmm/device/phys_mem.h"
 
 #include <lib/zx/vmar.h>
+#include <zircon/types.h>
 
 #include <algorithm>
 #include <iterator>
+
+namespace {
+
+uint32_t ChildVmarFlags() {
+#ifdef __ROOIBOK__
+  /* 2 MiB host VA so ARM64 can use block PTEs. Unaligned VA + 4 KiB PTEs
+   * panics HarvestAccessedPageTable (num_mappings != lower_unmapped). */
+  return ZX_VM_CAN_MAP_READ | ZX_VM_CAN_MAP_WRITE | ZX_VM_CAN_MAP_SPECIFIC | ZX_VM_ALIGN_2MB;
+#else
+  return ZX_VM_CAN_MAP_READ | ZX_VM_CAN_MAP_WRITE | ZX_VM_CAN_MAP_SPECIFIC;
+#endif
+}
+
+}  // namespace
 
 zx_status_t PhysMem::Init(zx::vmo vmo) {
   size_t vmo_size;
@@ -32,9 +47,8 @@ zx_status_t PhysMem::Init(const std::vector<GuestMemoryRegion>& guest_mem, zx::v
       *std::max_element(guest_mem.begin(), guest_mem.end(), GuestMemoryRegion::CompareMinByBase);
   vmo_size_ = final_region.base + final_region.size;
 
-  zx_status_t status = zx::vmar::root_self()->allocate(
-      ZX_VM_CAN_MAP_READ | ZX_VM_CAN_MAP_WRITE | ZX_VM_CAN_MAP_SPECIFIC, 0, vmo_size_, &child_vmar_,
-      &addr_);
+  zx_status_t status =
+      zx::vmar::root_self()->allocate(ChildVmarFlags(), 0, vmo_size_, &child_vmar_, &addr_);
   if (status != ZX_OK) {
     FX_PLOGS(ERROR, status) << "Failed to create child VMAR of size " << vmo_size_;
     return status;
@@ -77,9 +91,8 @@ zx_status_t PhysMem::InitRegions(const std::vector<GuestMemoryRegion>& guest_mem
       *std::max_element(guest_mem.begin(), guest_mem.end(), GuestMemoryRegion::CompareMinByBase);
   vmo_size_ = final_region.base + final_region.size;
 
-  zx_status_t status = zx::vmar::root_self()->allocate(
-      ZX_VM_CAN_MAP_READ | ZX_VM_CAN_MAP_WRITE | ZX_VM_CAN_MAP_SPECIFIC, 0, vmo_size_, &child_vmar_,
-      &addr_);
+  zx_status_t status =
+      zx::vmar::root_self()->allocate(ChildVmarFlags(), 0, vmo_size_, &child_vmar_, &addr_);
   if (status != ZX_OK) {
     FX_PLOGS(ERROR, status) << "Failed to create child VMAR of size " << vmo_size_;
     return status;

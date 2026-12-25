@@ -25,9 +25,15 @@ void gic_write_gich_state(IchState* state, uint32_t hcr) { gic_ops->write_gich_s
 
 uint32_t gic_default_gich_vmcr() { return gic_ops->default_gich_vmcr(); }
 
+#ifdef __ROOIBOK__
+uint64_t gic_get_lr_from_vector(uint8_t prio, InterruptState state, uint32_t vector, bool hw) {
+  return gic_ops->get_lr_from_vector(prio, state, vector, hw);
+}
+#else
 uint64_t gic_get_lr_from_vector(uint8_t prio, InterruptState state, uint32_t vector) {
   return gic_ops->get_lr_from_vector(prio, state, vector);
 }
+#endif
 
 uint32_t gic_get_vector_from_lr(uint64_t lr, InterruptState* state) {
   return gic_ops->get_vector_from_lr(lr, state);

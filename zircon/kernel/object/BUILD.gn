@@ -95,6 +95,9 @@ source_set("object") {
   if (current_cpu == "x64") {
     deps += [ "//zircon/kernel/dev/iommu/intel" ]
   }
+  if (current_cpu == "arm64") {
+    deps += [ "//zircon/kernel/dev/iommu/smmuv3" ]
+  }
 }
 
 library_headers("headers") {

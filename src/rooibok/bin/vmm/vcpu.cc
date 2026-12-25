@@ -18,6 +18,11 @@
 #endif
 #include "src/rooibok/bin/vmm/guest.h"
 #include "src/rooibok/bin/vmm/io.h"
+#ifdef __ROOIBOK__
+#if __aarch64__
+#include "src/rooibok/bin/vmm/arch/arm64/gic_distributor.h"
+#endif
+#endif
 
 static thread_local Vcpu* thread_vcpu = nullptr;
 
@@ -25,11 +30,25 @@ Vcpu::Vcpu(uint64_t id, Guest* guest, zx_gpaddr_t entry, zx_gpaddr_t boot_ptr)
     : id_(id), guest_(guest), entry_(entry), boot_ptr_(boot_ptr) {}
 
 Vcpu::~Vcpu() {
+#ifdef __ROOIBOK__
+  Join();
+#else
   if (thread_.has_value()) {
     vcpu_.kick();
     thread_.value().join();
   }
+#endif
 }
+
+#ifdef __ROOIBOK__
+void Vcpu::Join() {
+  if (thread_.has_value()) {
+    vcpu_.kick();
+    thread_.value().join();
+    thread_.reset();
+  }
+}
+#endif
 
 zx_status_t Vcpu::Start() {
   FX_DCHECK(!thread_.has_value()) << "VCPU already has a thread";
@@ -75,6 +94,21 @@ zx_status_t Vcpu::Loop(std::promise<zx_status_t> barrier) {
       barrier.set_value(status);
       return status;
     }
+#ifdef __ROOIBOK__
+#if __aarch64__
+    {
+      auto* gic = guest_->interrupt_controller();
+      if (gic != nullptr) {
+        status = gic->RegisterVcpu(static_cast<uint8_t>(id_), this);
+        if (status != ZX_OK) {
+          FX_PLOGS(ERROR, status) << "Failed to bind passthrough IRQs to VCPU " << id_;
+          barrier.set_value(status);
+          return status;
+        }
+      }
+    }
+#endif
+#endif
   }
 
   // Set the initial VCPU state.
@@ -104,6 +138,19 @@ zx_status_t Vcpu::Loop(std::promise<zx_status_t> barrier) {
   // Invoke the stop callback if this function returns. This callback will ultimately result in
   // the VMM being destroyed.
   auto deferred = fit::defer([this, &status] {
+#ifdef __ROOIBOK__
+    if (status == ZX_ERR_STOP) {
+      return;
+    }
+    if (status == ZX_ERR_CANCELED) {
+      this->guest_->Stop(fit::error(::fuchsia::virtualization::GuestError::REBOOT_REQUIRED));
+      return;
+    }
+    if (status == ZX_ERR_UNAVAILABLE) {
+      this->guest_->Stop(fit::ok());
+      return;
+    }
+#endif
     if (status == ZX_ERR_CANCELED) {
       this->guest_->Stop(fit::ok());
     } else {
@@ -120,6 +167,14 @@ zx_status_t Vcpu::Loop(std::promise<zx_status_t> barrier) {
       case ZX_ERR_CANCELED:
         FX_LOGS(INFO) << "Stopping VCPU " << id_;
         return ZX_OK;
+#ifdef __ROOIBOK__
+      case ZX_ERR_UNAVAILABLE:
+        FX_LOGS(INFO) << "Guest requested shutdown";
+        return ZX_OK;
+      case ZX_ERR_STOP:
+        FX_LOGS(INFO) << "Stopping VCPU " << id_;
+        return ZX_OK;
+#endif
       default:
         FX_LOGS(ERROR) << "Fatal error attempting to enter VCPU " << id_ << ": "
                        << zx_status_get_string(status) << ". Shutting down VM.";

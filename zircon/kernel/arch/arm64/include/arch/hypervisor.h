@@ -31,7 +31,11 @@ static constexpr uint8_t kNumGroups = 2;
 // See CoreLink GIC-400, Section 2.3.2 PPIs.
 static constexpr uint32_t kMaintenanceVector = 25;
 static constexpr uint32_t kTimerVector = 27;
+#ifdef __ROOIBOK__
+static constexpr uint16_t kNumInterrupts = 1024;
+#else
 static constexpr uint16_t kNumInterrupts = 256;
+#endif
 static_assert(kMaintenanceVector < kNumInterrupts, "Maintenance vector is out of range");
 static_assert(kTimerVector < kNumInterrupts, "Timer vector is out of range");
 

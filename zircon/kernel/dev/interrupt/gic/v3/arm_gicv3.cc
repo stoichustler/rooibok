@@ -166,6 +166,12 @@ void gic_init_percpu_early() {
   // set priority threshold to max.
   gic_write_pmr(0xff);
 
+#ifdef __ROOIBOK__
+  // EOImode=1: EOIR drops priority; DIR deactivates. Guest EOI of a
+  // passthrough SPI (ICH_LR HARDWARE) DIRs the physical INTID.
+  gic_write_ctlr(1u << 1);
+#endif
+
   // enable group 1 interrupts.
   gic_write_igrpen(1);
 }
@@ -415,6 +421,12 @@ void gic_handle_irq(iframe_t* frame) {
   // deliver the interrupt
   pdev_invoke_int_if_present(vector);
   gic_write_eoir(vector);
+#ifdef __ROOIBOK__
+  // Passthrough: guest EOI DIRs. Host-owned: DIR here (EOImode=1).
+  if (!interrupt_is_passthrough(vector)) {
+    gic_write_dir(vector);
+  }
+#endif
 
   LTRACEF_LEVEL(2, "cpu %u exit\n", arch_curr_cpu_num());
 }

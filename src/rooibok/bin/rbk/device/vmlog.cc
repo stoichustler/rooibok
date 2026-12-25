@@ -266,7 +266,7 @@ zx_status_t VmlogStore::RotateOnOpen(const std::string& base_filename) {
 zx_status_t VmlogStore::Initialize(GuestKind kind) {
   vmid_ = Vmid(kind);
   shutdown_.store(false);
-  FX_LOGS(INFO) << "vmlog store syslog only guest=" << GuestKindName(kind);
+  FX_LOGS(INFO) << "Vmlog store syslog only guest=" << GuestKindName(kind);
   return ZX_OK;
 }
 

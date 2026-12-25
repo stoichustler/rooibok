@@ -28,8 +28,8 @@ zx_status_t BindCurrentThread(uint64_t vcpu_id);
 zx_status_t MapVmem(Guest* guest, const std::vector<GuestVmem>& vmem);
 
 #if __aarch64__
-// Bind host SPIs listed on `vmem` children and inject them into the virt GIC.
-zx_status_t BindVmemIrqs(GicDistributor* gic, const std::vector<GuestVmem>& vmem);
+// Collect GIC INTIDs from DTB `vmem` children (mt8668 setVgicIrq).
+std::vector<uint32_t> VmemIrqs(const std::vector<GuestVmem>& vmem);
 #endif
 
 }  // namespace rooibok

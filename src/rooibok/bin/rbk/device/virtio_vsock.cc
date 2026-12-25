@@ -64,7 +64,7 @@ bool WriteChain(VirtioChain* chain, const virtio_vsock_hdr_t& hdr, const uint8_t
 VirtioMmioVsock::VirtioMmioVsock(const PhysMem& phys_mem, InterruptController* gic,
                                  uint32_t guest_cid)
     : VirtioMmio(phys_mem, gic, kRooibokVirtioVsockPhysBase, kRooibokVirtioVsockIrq, VIRTIO_ID_VSOCK,
-                 kNumQueues, kQueueMax, "virtio-mmio vsock"),
+                 kNumQueues, kQueueMax, "Vsock"),
       guest_cid_(guest_cid) {
   config_.guest_cid = guest_cid_;
   set_config(&config_, sizeof(config_));
