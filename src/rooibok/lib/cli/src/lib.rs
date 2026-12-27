@@ -4,6 +4,7 @@
 
 pub mod attach;
 pub mod balloon;
+pub mod jolt;
 pub mod launch;
 pub mod list;
 pub mod mem;

@@ -88,7 +88,7 @@ static status_t gpt_find(const char *want, uint32_t *lba, uint32_t *sectors) {
         if (name[0] == 0 || end < start) {
             continue;
         }
-        dprintf(INFO, "lkboot: gpt %s lba 0x%x\n", name, (uint32_t)start);
+        dprintf(INFO, "lkboot: GPT %s lba 0x%x\n", name, (uint32_t)start);
         if (strcmp(name, want) == 0) {
             *lba = (uint32_t)start;
             *sectors = (uint32_t)(end - start + 1);

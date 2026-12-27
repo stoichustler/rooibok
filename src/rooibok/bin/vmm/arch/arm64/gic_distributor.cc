@@ -597,18 +597,18 @@ zx_status_t GicDistributor::PassThroughInterrupts(const std::vector<uint32_t>& v
   }
   for (uint32_t vector : vectors) {
     if (vector < kSpiBase || vector >= kNumInterrupts) {
-      FX_LOGS(ERROR) << "passthrough irq " << vector << " out of range";
+      FX_LOGS(ERROR) << "Passthrough IRQ " << vector << " out of range";
       return ZX_ERR_OUT_OF_RANGE;
     }
     zx::interrupt interrupt;
     status = zx::interrupt::create(irq_resource, vector, ZX_INTERRUPT_PASSTHROUGH, &interrupt);
     if (status != ZX_OK) {
-      FX_PLOGS(ERROR, status) << "passthrough create irq " << vector;
+      FX_PLOGS(ERROR, status) << "Passthrough create IRQ " << vector;
       return status;
     }
     std::lock_guard<std::mutex> lock(mutex_);
     interrupts_.emplace(vector, std::move(interrupt));
-    FX_LOGS(INFO) << "passthrough irq " << vector;
+    FX_LOGS(INFO) << "Passthrough IRQ " << vector;
   }
   return ZX_OK;
 }

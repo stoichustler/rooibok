@@ -80,7 +80,7 @@ zx_status_t BindCurrentThread(uint64_t vcpu_id) {
     return status;
   }
 
-  FX_LOGS(INFO) << "vcpu-" << vcpu_id << " bound to pcpu " << pcpu;
+  FX_LOGS(INFO) << "Vcpu-" << vcpu_id << " bound to pcpu " << pcpu;
   return ZX_OK;
 }
 

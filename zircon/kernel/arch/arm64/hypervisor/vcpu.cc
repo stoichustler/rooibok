@@ -61,7 +61,54 @@ static bool for_each_lr(IchState* ich_state, F function) {
   return true;
 }
 
+#ifdef __ROOIBOK__
+// Guest CNTV is a hardware PPI. Keep it in an LR or a restore with CNTV
+// still expired VM-exits immediately and never injects.
+static void gich_prefer_vtimer_interrupt(GichState* gich_state, IchState* ich_state) {
+  if (gich_state->InListRegister(kTimerVector)) {
+    for_each_lr(ich_state, [&](uint8_t i, InterruptState s, uint32_t v) -> zx::result<> {
+      if (v != kTimerVector || s != InterruptState::ACTIVE) {
+        return zx::ok();
+      }
+      ich_state->lr[i] =
+          gic_get_lr_from_vector(0, InterruptState::PENDING_AND_ACTIVE, kTimerVector, true);
+      return zx::error(ZX_ERR_STOP);
+    });
+    return;
+  }
+
+  uint64_t elrsr = ich_state->elrsr;
+  if (elrsr == 0) {
+    bool replaced = false;
+    for (uint8_t i = 0; i < ich_state->num_lrs; i++) {
+      InterruptState state;
+      uint32_t vector = gic_get_vector_from_lr(ich_state->lr[i], &state);
+      if (state != InterruptState::PENDING) {
+        continue;
+      }
+      gich_state->Track(vector);
+      ich_state->lr[i] =
+          gic_get_lr_from_vector(0, InterruptState::PENDING, kTimerVector, true);
+      replaced = true;
+      break;
+    }
+    DEBUG_ASSERT(replaced);
+    return;
+  }
+
+  uint32_t lr_index = __builtin_ctzl(elrsr);
+  ich_state->lr[lr_index] =
+      gic_get_lr_from_vector(0, InterruptState::PENDING, kTimerVector, true);
+  ich_state->elrsr &= ~(1ull << lr_index);
+}
+#endif
+
 static void gich_maybe_interrupt(GichState* gich_state, IchState* ich_state) {
+#ifdef __ROOIBOK__
+  if (gich_state->TryPop(kTimerVector)) {
+    gich_prefer_vtimer_interrupt(gich_state, ich_state);
+  }
+#endif
   // From ARM GIC v3/v4, Section 4.8: If, on a particular CPU interface,
   // multiple pending interrupts have the same priority, and have sufficient
   // priority for the interface to signal them to the PE, it is IMPLEMENTATION

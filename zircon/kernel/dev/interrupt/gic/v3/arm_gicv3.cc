@@ -38,6 +38,12 @@
 #include <arch/arm64.h>
 #define IFRAME_PC(frame) ((frame)->elr)
 
+#ifdef __ROOIBOK__
+// Guest CNTV PPI. Same INTID as kTimerVector; this file cannot include
+// arch/hypervisor.h (bitmap).
+static constexpr uint32_t kGuestVirtTimerPpi = 27;
+#endif
+
 // Values read from the config.
 vaddr_t arm_gicv3_gic_base = 0;
 uint64_t arm_gicv3_gicd_offset = 0;
@@ -396,6 +402,19 @@ interrupt_vector_t gic_remap_interrupt(interrupt_vector_t vector) {
 
 // called from assembly
 void gic_handle_irq(iframe_t* frame) {
+#ifdef __ROOIBOK__
+  // Peek before IAR. Guest CNTV PPI has no host handler. IAR+EOIR without DIR
+  // (EOImode=1) would leave it active. mt8668: ISACTIVER, no IAR.
+  const uint32_t pending_irq = gic_read_hppir() & 0x3ff;
+  if (pending_irq >= 0x3fe) {
+    return;
+  }
+  if (pending_irq == kGuestVirtTimerPpi) {
+    arm_gicv3_set_ppi_active(pending_irq);
+    return;
+  }
+#endif
+
   // get the current vector
   uint32_t iar = gic_read_iar();
   unsigned vector = iar & 0x3ff;
@@ -422,8 +441,8 @@ void gic_handle_irq(iframe_t* frame) {
   pdev_invoke_int_if_present(vector);
   gic_write_eoir(vector);
 #ifdef __ROOIBOK__
-  // Passthrough: guest EOI DIRs. Host-owned: DIR here (EOImode=1).
-  if (!interrupt_is_passthrough(vector)) {
+  // Passthrough SPI and guest CNTV PPI: guest EOI DIRs.
+  if (!interrupt_is_passthrough(vector) && vector != kGuestVirtTimerPpi) {
     gic_write_dir(vector);
   }
 #endif
@@ -580,6 +599,15 @@ const struct pdev_interrupt_ops gic_ops = {
 };
 
 }  // anonymous namespace
+
+#ifdef __ROOIBOK__
+void arm_gicv3_set_ppi_active(uint32_t vector) {
+  if (vector >= 32) {
+    return;
+  }
+  arm_gicv3_write32(GICR_ISACTIVER0(arch_curr_cpu_num()), 1u << (vector % 32));
+}
+#endif
 
 void ArmGicInitEarly(const zbi_dcfg_arm_gic_v3_driver_t& config) {
   ASSERT(config.mmio_phys);

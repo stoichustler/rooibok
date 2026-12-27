@@ -12,6 +12,7 @@
 #include <lk/debug.h>
 #include <assert.h>
 #include <lk/list.h>
+#include <stdio.h>
 #include <string.h>
 #include <lib/cbuf.h>
 #include <arch/ops.h>
@@ -36,9 +37,9 @@ static uint8_t console_cbuf_buf[CONSOLE_BUF_LEN];
 #endif // CONSOLE_HAS_INPUT_BUFFER
 
 #if LK_BOOTLOADER
-#define LK_LOG_PREFIX "[HEE] "
+#define LK_LOG_PREFIX " HEE: "
 #elif LK_TRUSTY_TEE
-#define LK_LOG_PREFIX "[TEE] "
+#define LK_LOG_PREFIX " TEE: "
 #endif
 
 #ifdef LK_LOG_PREFIX
@@ -46,10 +47,22 @@ static int lk_log_bol = 1;
 
 static void out_prefix(void) {
     const char *p;
+#if LK_BOOTLOADER || LK_TRUSTY_TEE
+    char ts[16];
+    lk_time_t t;
+    int i;
+#endif
 
     if (!lk_log_bol) {
         return;
     }
+#if LK_BOOTLOADER || LK_TRUSTY_TEE
+    t = current_time();
+    snprintf(ts, sizeof(ts), "[%05d.%03d]", (int)(t / 1000U), (int)(t % 1000U));
+    for (i = 0; ts[i] != '\0'; i++) {
+        platform_dputc(ts[i]);
+    }
+#endif
     for (p = LK_LOG_PREFIX; *p != '\0'; p++) {
         platform_dputc(*p);
     }

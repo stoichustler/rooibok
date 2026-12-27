@@ -158,7 +158,7 @@ void GuestManager::Launch(GuestConfig user_config,
   }
 #endif
   bool balloon_enabled = merged_cfg.has_virtio_balloon();
-  FX_LOGS(INFO) << "GuestManager launching vmm Create memory=" << merged_cfg.guest_memory()
+  FX_LOGS(INFO) << "Launching VMM memory=" << merged_cfg.guest_memory()
                 << " cpus=" << static_cast<int>(merged_cfg.cpus());
   lifecycle_->Create(std::move(merged_cfg), [this, callback = std::move(callback), balloon_enabled](
                                                 GuestLifecycle_Create_Result result) mutable {

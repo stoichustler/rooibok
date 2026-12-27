@@ -12,8 +12,8 @@ Host-side helpers for UOS and AIBox guests.
   DRAM aperture. Linux can write the ring; the old guest-LK producer is gone.
   Lines go to syslog and `/data/vm_uos.log` / `/data/vm_aibox.log`.
 
-Host DTB `reserved-memory` holds UOS (`0x20000000`) and AIBox
-(`0x28000000` plus `0x100000000`, skipping RK3588 MMIO) out of the host
+Host DTB `reserved-memory` holds UOS (`0x20000000`, 256 MiB) and AIBox
+(`0x30000000` plus `0x100000000`, skipping RK3588 MMIO) out of the host
 PMM. `Guest::InitResvGuestDram` identity-maps each bank (GPA = HPA) with a
 physical VMO. GPT `uos` / `aibox` is copied to the DTB
 `load` FIT address; kernel / ramdisk / DTB go to the sibling `load`
@@ -39,10 +39,10 @@ loads GPT `uos`. AIBox is `#vmm-aibox` on `.aibox`.
    Guest-to-guest vsock is spliced by `fuchsia.rooibok.ivc.Hub` in
    `rooibok_vmm` (host CID 2).
 3. Reads GPT `uos` from fshost `/block/uos` into `0x24000000`.
-4. Unpacks the FIT: kernel `0x21000000`, ramdisk `0x23800000`, DTB
-   `0x20800000` (guest DTS already has GIC/UART/virtio-mmio/bootargs).
+4. Unpacks the FIT: kernel `0x21000000`, ramdisk `0x20000000`, DTB
+   `0x23800000` (guest DTS already has GIC/UART/virtio-mmio/bootargs).
 5. Jumps to Linux (`x0` = DTB PA). AIBox FIT load is `0x90000000`
-   (1.5 GiB GPT slot); ramdisk unpack is `0x38000000` (1.375 GiB, after
+   (1.5 GiB GPT slot); ramdisk unpack is `0x40000000` (1.25 GiB, after
    the vmlog aperture).
 
 Early printk uses PL011. Runtime printk uses the vmlog ring
@@ -56,6 +56,13 @@ rbk vcon aibox
 
 Ctrl+D detaches from the session (does not stop the guest). Ctrl+C is
 delivered to the guest (e.g. interrupt `llama`), not to `rbk`.
+
+`rbk jolt` force-halts a running guest and kicks it again:
+
+```
+rbk jolt uos
+rbk jolt aibox
+```
 
 ```
 make BOARD=kedge2

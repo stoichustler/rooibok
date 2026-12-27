@@ -143,7 +143,7 @@ static void uart_drain(void) {
     }
 }
 
-static int cmd_rbrom(int argc, const console_cmd_args *argv) {
+static int cmd_maskrom(int argc, const console_cmd_args *argv) {
     volatile uint32_t *boot_mode;
 
     (void)argc;
@@ -162,6 +162,6 @@ static int cmd_rbrom(int argc, const console_cmd_args *argv) {
 }
 
 STATIC_COMMAND_START
-STATIC_COMMAND("rbrom", "reboot into Rockchip maskrom (BROM download)", &cmd_rbrom)
-STATIC_COMMAND_END(rbrom);
+STATIC_COMMAND("maskrom", "reboot into Rockchip maskrom (BROM download)", &cmd_maskrom)
+STATIC_COMMAND_END(maskrom);
 #endif

@@ -130,11 +130,19 @@ zx::result<> El2CpuState::OnTask(void* context, cpu_num_t cpu_num) {
     return zx::error(status);
   }
   unmask_interrupt(kMaintenanceVector);
+#ifdef __ROOIBOK__
+  // Guest CNTV. Host leftover is CNTP. Unmask PPI 27 so CNTV expiry
+  // VM-exits via HCR.IMO.
+  unmask_interrupt(kTimerVector);
+#endif
   return zx::ok();
 }
 
 static void el2_off_task(void* arg) {
   mask_interrupt(kMaintenanceVector);
+#ifdef __ROOIBOK__
+  mask_interrupt(kTimerVector);
+#endif
   zx_status_t status = arm64_el2_off();
   if (status != ZX_OK) {
     dprintf(CRITICAL, "Failed to turn EL2 off for CPU %u\n", arch_curr_cpu_num());

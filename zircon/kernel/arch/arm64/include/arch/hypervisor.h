@@ -96,6 +96,7 @@ class GichState {
   bool Pop(uint32_t* vector) { return interrupt_tracker_.Pop(vector); }
 #ifdef __ROOIBOK__
   bool Peek(uint32_t* vector) { return interrupt_tracker_.Peek(vector); }
+  bool TryPop(uint32_t vector) { return interrupt_tracker_.TryPop(vector); }
 #endif
   void Track(uint32_t vector) { interrupt_tracker_.Track(vector); }
   void Interrupt(uint32_t vector) { interrupt_tracker_.Interrupt(vector); }

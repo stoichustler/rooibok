@@ -145,8 +145,8 @@ zx_status_t load_partition(const char* part_name, const PhysMem& phys_mem, const
     done += n;
   }
   *size = read_size;
-  FX_LOGS(INFO) << "Loaded GPT `" << part_name << "` (" << *size << " bytes) at 0x" << std::hex
-                << off;
+  FX_LOGS(INFO) << "Loaded `" << part_name << "` (" << (*size / 1024 / 1024) << " MiB) at 0x"
+                << std::hex << off;
   return ZX_OK;
 }
 
@@ -339,7 +339,7 @@ zx_status_t unpack_fit(const PhysMem& phys_mem, const GuestRam& ram, size_t fit_
   uint64_t ramdisk_pa = ram.ramdisk;
   uint32_t ramdisk_sz = ramdisk_blob.size;
   if (ramdisk_sz != 0) {
-    ramdisk_pa = payload_pa(ramdisk_blob.load, ram.ramdisk);
+    // Host DTB window, not FIT `load` (stale addresses overlap the FIT).
     status = copy_blob(phys_mem, ram, fit, ram.fit, fit_size, ramdisk_blob, ramdisk_pa,
                        ram.ramdisk_max, "ramdisk");
     if (status != ZX_OK) {
@@ -394,8 +394,8 @@ zx_status_t unpack_fit(const PhysMem& phys_mem, const GuestRam& ram, size_t fit_
   phys_mem.copy(dtb_pa, expanded.data(), dtb_sz);
   zx_cache_flush(dtb, dtb_sz, ZX_CACHE_FLUSH_DATA);
 
-  FX_LOGS(INFO) << "Kernel: 0x" << std::hex << kernel_pa << " guest_ip=0x" << kernel_pa;
-  FX_LOGS(INFO) << "DTB: 0x" << std::hex << dtb_pa << "-0x" << (dtb_pa + dtb_sz);
+  FX_LOGS(INFO) << "Kernel:  0x" << std::hex << kernel_pa << " entry=0x" << kernel_pa;
+  FX_LOGS(INFO) << "DTB:     0x" << std::hex << dtb_pa << "-0x" << (dtb_pa + dtb_sz);
   if (ramdisk_sz != 0) {
     FX_LOGS(INFO) << "Ramdisk: 0x" << std::hex << ramdisk_pa << "-0x" << (ramdisk_pa + ramdisk_sz)
                   << " initrd-end=0x" << (ramdisk_pa + ramdisk_sz);

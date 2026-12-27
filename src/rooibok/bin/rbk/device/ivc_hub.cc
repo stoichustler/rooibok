@@ -28,7 +28,7 @@ void IvcHub::Attach(uint32_t cid,
     return;
   }
   guests_[cid] = std::move(guest);
-  FX_LOGS(INFO) << "ivc hub attach cid " << cid;
+  FX_LOGS(INFO) << "IVC hub attach cid " << cid;
   callback(fpromise::ok());
 }
 

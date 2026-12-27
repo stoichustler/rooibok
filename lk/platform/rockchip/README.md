@@ -18,8 +18,8 @@ kedge2 DRAM split (see `lk/boards/kedge2/rk3588-kedge2.dts`):
 | | range | size | pCPU | boot |
 |--|--|--|--|--|
 | Rooibok host | `0x00000000..0x20000000` | 512 MiB | 0–1 shared | `rk3588-lkboot` |
-| UOS | `0x20000000..0x28000000` | 128 MiB | 0, 1 | VMM FIT bootloader |
-| AIBox-OS | `0x28000000..0x200000000` | 7.375 GiB | 2–7 | VMM FIT bootloader |
+| UOS | `0x20000000..0x30000000` | 256 MiB | 0, 1 | VMM FIT bootloader |
+| AIBox-OS | `0x30000000..0x200000000` | 7.25 GiB | 2–7 | VMM FIT bootloader |
 
 Numbers from u-boot-zero3w / u-boot-kedge2 DTS and `rk3568_common.h` / `rk3588_common.h`.
 

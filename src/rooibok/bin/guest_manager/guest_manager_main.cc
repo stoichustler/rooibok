@@ -4,6 +4,9 @@
 
 #include <lib/async-loop/cpp/loop.h>
 #include <lib/async-loop/default.h>
+#ifdef __ROOIBOK__
+#include <lib/syslog/cpp/log_settings.h>
+#endif
 
 #include "src/rooibok/bin/guest_manager/guest_manager.h"
 #ifdef __ROOIBOK__
@@ -11,6 +14,10 @@
 #endif
 
 int main(int argc, char** argv) {
+#ifdef __ROOIBOK__
+  fuchsia_logging::LogSettingsBuilder builder;
+  builder.WithTags({"vmm"}).BuildAndInitialize();
+#endif
   async::Loop loop(&kAsyncLoopConfigAttachToCurrentThread);
   auto context = sys::ComponentContext::CreateAndServeOutgoingDirectory();
 #ifdef __ROOIBOK__

@@ -64,7 +64,7 @@ bool WriteChain(VirtioChain* chain, const virtio_vsock_hdr_t& hdr, const uint8_t
 VirtioMmioVsock::VirtioMmioVsock(const PhysMem& phys_mem, InterruptController* gic,
                                  uint32_t guest_cid)
     : VirtioMmio(phys_mem, gic, kRooibokVirtioVsockPhysBase, kRooibokVirtioVsockIrq, VIRTIO_ID_VSOCK,
-                 kNumQueues, kQueueMax, "Vsock"),
+                 kNumQueues, kQueueMax, "Virtio-vsock"),
       guest_cid_(guest_cid) {
   config_.guest_cid = guest_cid_;
   set_config(&config_, sizeof(config_));
@@ -85,7 +85,7 @@ zx_status_t VirtioMmioVsock::Init(Guest* guest, fuchsia::rooibok::ivc::HubPtr hu
     hub_->Attach(guest_cid_, std::move(vsock), std::move(fwd),
                  [](fuchsia::rooibok::ivc::Hub_Attach_Result result) {
                    if (result.is_err()) {
-                     FX_PLOGS(ERROR, result.err()) << "ivc hub attach";
+                     FX_PLOGS(ERROR, result.err()) << "IVC hub attach";
                    }
                  });
   }

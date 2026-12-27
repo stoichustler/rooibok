@@ -188,7 +188,7 @@ void VirtioMmioConsole::Stream::Copy() {
 
 VirtioMmioConsole::VirtioMmioConsole(const PhysMem& phys_mem, InterruptController* gic)
     : VirtioMmio(phys_mem, gic, kRooibokVirtioMmioPhysBase, kRooibokVirtioMmioIrq, VIRTIO_ID_CONSOLE,
-                 kNumQueues, kQueueMax, "Vconsole"),
+                 kNumQueues, kQueueMax, "Virtio-console"),
       rx_(&queue(kRxQueue), &socket_, true),
       tx_(&queue(kTxQueue), &socket_, false) {
   set_config(&config_, sizeof(config_));

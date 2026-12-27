@@ -11,6 +11,9 @@
 #include <arch/arm64/hypervisor/gic/gicv3.h>
 #include <arch/hypervisor.h>
 #include <dev/interrupt/arm_gic_hw_interface.h>
+#ifdef __ROOIBOK__
+#include <dev/interrupt/arm_gicv3_init.h>
+#endif
 
 static constexpr uint32_t kNumAprs = 4;
 static constexpr uint32_t kNumLrs = 16;
@@ -53,6 +56,26 @@ static void gicv3_read_gich_state(IchState* state) {
 static void gicv3_write_gich_state(IchState* state, uint32_t hcr) {
   DEBUG_ASSERT(state->num_aprs <= kNumAprs);
   DEBUG_ASSERT(state->num_lrs <= kNumLrs);
+#ifdef __ROOIBOK__
+  // Hardware vtimer LR: guest EOI DIRs. Mark the PPI active on this
+  // redistributor so deactivate has a matching active bit.
+  for (uint8_t i = 0; i < state->num_lrs; i++) {
+    if (BIT(state->elrsr, i)) {
+      continue;
+    }
+    const uint64_t lr = state->lr[i];
+    const uint32_t vector = ICH_LR_VIRTUAL_ID(lr);
+    if ((lr & ICH_LR_HARDWARE) == 0 || vector != kTimerVector) {
+      continue;
+    }
+    const InterruptState irqstate = static_cast<InterruptState>(
+        BITS_SHIFT(lr, ICH_LR_ACTIVE_BIT, ICH_LR_PENDING_BIT));
+    if (irqstate != InterruptState::INACTIVE) {
+      arm_gicv3_set_ppi_active(vector);
+      break;
+    }
+  }
+#endif
   arm64_el2_gicv3_write_gich_state(physmap_to_paddr(state), hcr);
 }
 

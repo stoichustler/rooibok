@@ -10,4 +10,5 @@ zx_library("linenoise") {
   sources = [ "linenoise.c" ]
   include_dirs = [ "include/linenoise" ]
   configs += [ "//build/config:Wno-conversion" ]
+  defines = [ "__ROOIBOK__" ]
 }

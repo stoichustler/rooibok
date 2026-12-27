@@ -31,5 +31,10 @@ async fn main() -> Result<(), anyhow::Error> {
             println!("{}", output);
             Ok(())
         }
+        SubCommands::Jolt(jolt_args) => {
+            let output = guest_cli::jolt::handle_jolt(&services, &jolt_args).await?;
+            println!("{}", output);
+            Ok(())
+        }
     }
 }

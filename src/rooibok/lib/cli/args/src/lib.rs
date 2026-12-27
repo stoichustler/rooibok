@@ -111,6 +111,7 @@ pub enum SubCommands {
     Info(crate::list_args::ListArgs),
     Vcon(crate::attach_args::AttachArgs),
     Halt(crate::stop_args::StopArgs),
+    Jolt(crate::jolt_args::JoltArgs),
 }
 
 pub mod mem_args {
@@ -339,6 +340,18 @@ pub mod stop_args {
         /// force stop the guest
         #[argh(switch, short = 'f')]
         pub force: bool,
+    }
+}
+
+pub mod jolt_args {
+    use super::*;
+    #[derive(ArgsInfo, FromArgs, PartialEq, Debug)]
+    /// Jolt a guest (force halt, then kick). Usage: rbk jolt uos|aibox
+    #[argh(subcommand, name = "jolt")]
+    pub struct JoltArgs {
+        /// guest to jolt: uos or aibox
+        #[argh(positional)]
+        pub guest_type: GuestType,
     }
 }
 

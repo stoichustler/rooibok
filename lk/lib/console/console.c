@@ -336,12 +336,6 @@ static void complete_command(console_t *con, char *buffer, int *pos) {
     }
 
     if (nmatch == 1) {
-        if (*pos < (LINE_LEN - 2)) {
-            buffer[(*pos)++] = ' ';
-            if (con->echo) {
-                putchar(' ');
-            }
-        }
         return;
     }
 
@@ -349,7 +343,7 @@ static void complete_command(console_t *con, char *buffer, int *pos) {
     for (i = 0; i < nmatch; i++) {
         printf("  %s\n", matches[i]);
     }
-    fputs("LK:\\> ", stdout);
+    fputs("➣  ", stdout);
     buffer[*pos] = 0;
     fputs(buffer, stdout);
 }
@@ -369,8 +363,6 @@ static int read_debug_line(const char **outbuffer, void *cookie) {
         int c;
         if ((c = getchar()) < 0)
             continue;
-
-//      TRACEF("c = 0x%hhx\n", c);
 
         if (escape_level == 0) {
             switch (c) {
@@ -472,8 +464,6 @@ static int read_debug_line(const char **outbuffer, void *cookie) {
     }
 
 done:
-//  dprintf("returning pos %d\n", pos);
-
     // null terminate
     buffer[pos] = 0;
 
@@ -517,9 +507,6 @@ static int tokenize_command(const char *inbuffer, const char **continuebuffer, c
 
     for (;;) {
         char c = inbuffer[inpos];
-
-//      dprintf(SPEW, "c 0x%hhx state %d arg %d inpos %d pos %d\n", c, state, arg, inpos, outpos);
-
         // A single pass through the state machine writes at most two bytes, and the
         // terminator below needs one more. Bail out instead of running off the end of
         // the output buffer.
@@ -737,7 +724,7 @@ static status_t command_loop(console_t *con, int (*get_line)(const char **, void
         // read a new line if it hadn't been split previously and passed back from tokenize_command
         if (continuebuffer == NULL) {
             if (showprompt)
-                fputs("LK:\\> ", stdout);
+                fputs("➣  ", stdout);
 
             int len = get_line(&buffer, get_line_cookie);
             if (len < 0)
@@ -747,8 +734,6 @@ static status_t command_loop(console_t *con, int (*get_line)(const char **, void
         } else {
             buffer = continuebuffer;
         }
-
-//      dprintf("line = '%s'\n", buffer);
 
         /* tokenize the line */
         int argc = tokenize_command(buffer, &continuebuffer, outbuf, outbuflen,
@@ -760,10 +745,6 @@ static status_t command_loop(console_t *con, int (*get_line)(const char **, void
         } else if (argc == 0) {
             continue;
         }
-
-//      dprintf("after tokenize: argc %d\n", argc);
-//      for (int i = 0; i < argc; i++)
-//          dprintf("%d: '%s'\n", i, args[i].str);
 
         /* convert the args */
         convert_args(argc, args);

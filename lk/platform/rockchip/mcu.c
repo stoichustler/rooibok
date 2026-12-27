@@ -30,6 +30,7 @@
 #define PMU2_IOC_BASE_PHYS   0xfd5f4000UL
 #define BUS_IOC_BASE_PHYS    0xfd5f8000UL
 #define I2C2_BASE_PHYS       0xfeaa0000UL
+#define GPIO0_BASE_PHYS      0xfd8a0000UL
 #define GPIO4_BASE_PHYS      0xfec50000UL
 
 #define CRU_BASE       (KERNEL_BASE + CRU_BASE_PHYS)
@@ -38,6 +39,7 @@
 #define PMU2_IOC_BASE  (KERNEL_BASE + PMU2_IOC_BASE_PHYS)
 #define BUS_IOC_BASE   (KERNEL_BASE + BUS_IOC_BASE_PHYS)
 #define I2C2_BASE      (KERNEL_BASE + I2C2_BASE_PHYS)
+#define GPIO0_BASE     (KERNEL_BASE + GPIO0_BASE_PHYS)
 #define GPIO4_BASE     (KERNEL_BASE + GPIO4_BASE_PHYS)
 
 #define CRU_CLKSEL_CON(n)  (CRU_BASE + 0x300u + (n) * 4u)
@@ -188,6 +190,23 @@ static void gpio4_a2_vcc5v(void) {
 }
 
 /*
+ * AP6275P WL_REG_ON = GPIO0_C4. Guest rfkill probes after PCIe, so
+ * PERST is released with REG_ON still low and ChipCommon BAR0 reads
+ * 0xffff. Raise it here; T_PVPERL is 100 ms.
+ * GPIO0 v2: pin 20 is bit 4 of the high half (DR 0x04 / DDR 0x0c).
+ */
+static void kedge2_wifi_reg_on(void) {
+    mmio_write32((volatile uint32_t *)(PMU1CRU_BASE + 0x814u), 0x00600000u);
+    mmio_write32((volatile uint32_t *)(PMU1CRU_BASE + 0xa14u), 0x00600000u);
+    rk_iomux4(PMU2_IOC_BASE + 0x08, 0, 0);
+    rk_iomux4(BUS_IOC_BASE + 0x14, 0, 0);
+    mmio_write32((volatile uint32_t *)(GPIO0_BASE + 0x0c), (1u << 4) | (1u << 20));
+    mmio_write32((volatile uint32_t *)(GPIO0_BASE + 0x04), (1u << 4) | (1u << 20));
+    spin(100000);
+    dprintf(INFO, "kedge2: WL_REG_ON GPIO0_C4 high\n");
+}
+
+/*
  * UOS has no CRU. Dummy clocks satisfy clk_get; a write to gated
  * pcie2x1l2 / combphy0 APB hangs the guest (T50 after prsnt/vpcie3v3).
  * Indices from linux-kedge2 clk-rk3588.c / rk3588-cru.h.
@@ -239,6 +258,7 @@ status_t kedge2_mcu_init(void) {
     gpio4_a2_vcc5v();
     spin(10000);
     i2c2_hw_init();
+    kedge2_wifi_reg_on();
     kedge2_pcie_ungate();
     return NO_ERROR;
 }

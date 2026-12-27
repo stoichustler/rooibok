@@ -119,7 +119,7 @@ constexpr uint64_t GuestLkAperture(GuestKind kind) {
     case GuestKind::Aibox:
       return 0x10000000;
     case GuestKind::Uos:
-      return 0x08000000;
+      return 0x10000000;
   }
   return 0;
 }

@@ -47,6 +47,9 @@ inline void arm_gicv3_write64(uint64_t reg, uint64_t value) {
 #define ICC_CTLR_EL1 "S3_0_C12_C12_4"
 #define ICC_PMR_EL1 "S3_0_C4_C6_0"
 #define ICC_IAR1_EL1 "S3_0_C12_C12_0"
+#ifdef __ROOIBOK__
+#define ICC_HPPIR1_EL1 "S3_0_C12_C12_2"
+#endif
 #define ICC_SRE_EL1 "S3_0_C12_C12_5"
 #define ICC_BPR1_EL1 "S3_0_C12_C12_3"
 #define ICC_IGRPEN1_EL1 "S3_0_C12_C12_7"
@@ -176,6 +179,14 @@ static inline uint32_t gic_read_iar() {
   arch::DeviceMemoryBarrier();
   return static_cast<uint32_t>(temp);
 }
+
+#ifdef __ROOIBOK__
+static inline uint32_t gic_read_hppir() {
+  uint64_t temp;
+  __asm__ volatile("mrs %0, " ICC_HPPIR1_EL1 : "=r"(temp));
+  return static_cast<uint32_t>(temp);
+}
+#endif
 
 static inline void gic_write_sgi1r(uint64_t val) {
   __asm__ volatile("msr " ICC_SGI1R_EL1 ", %0" ::"r"(val));

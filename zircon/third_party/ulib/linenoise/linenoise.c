@@ -494,6 +494,37 @@ static void abFree(struct abuf *ab) {
     free(ab->b);
 }
 
+#ifdef __ROOIBOK__
+/* Display columns for a prompt. Each UTF-8 code point is 1 column,
+ * matching this console for glyphs like U+27A2. */
+static size_t promptCols(const char *s) {
+    size_t cols = 0;
+    const unsigned char *p = (const unsigned char *)s;
+
+    while (*p) {
+        unsigned n;
+
+        if (*p < 0x80) {
+            cols++;
+            p++;
+            continue;
+        }
+        if ((*p & 0xe0) == 0xc0)
+            n = 2;
+        else if ((*p & 0xf0) == 0xe0)
+            n = 3;
+        else if ((*p & 0xf8) == 0xf0)
+            n = 4;
+        else
+            n = 1;
+        cols += 1;
+        while (n-- && *p)
+            p++;
+    }
+    return cols;
+}
+#endif
+
 /* Helper of refreshSingleLine() and refreshMultiLine() to show hints
  * to the right of the prompt. */
 void refreshShowHints(struct abuf *ab, struct linenoiseState *l, int plen) {
@@ -526,7 +557,12 @@ void refreshShowHints(struct abuf *ab, struct linenoiseState *l, int plen) {
  * cursor position, and number of columns of the terminal. */
 static void refreshSingleLine(struct linenoiseState *l) {
     char seq[64];
+#ifdef __ROOIBOK__
+    size_t plen = l->plen;
+    size_t pbytes = strlen(l->prompt);
+#else
     size_t plen = strlen(l->prompt);
+#endif
     int fd = l->ofd;
     char *buf = l->buf;
     size_t len = l->len;
@@ -551,7 +587,11 @@ static void refreshSingleLine(struct linenoiseState *l) {
     snprintf(seq,64,"\r");
     abAppend(&ab,seq,strlen(seq));
     /* Write the prompt and the current buffer content */
+#ifdef __ROOIBOK__
+    abAppend(&ab,l->prompt,pbytes);
+#else
     abAppend(&ab,l->prompt,plen);
+#endif
     abAppend(&ab,buf,len);
     /* Show hits if any. */
     refreshShowHints(&ab,l,plen);
@@ -571,7 +611,11 @@ static void refreshSingleLine(struct linenoiseState *l) {
  * cursor position, and number of columns of the terminal. */
 static void refreshMultiLine(struct linenoiseState *l) {
     char seq[64];
+#ifdef __ROOIBOK__
+    int plen = (int)l->plen;
+#else
     int plen = strlen(l->prompt);
+#endif
     int rows = (plen+l->len+l->cols-1)/l->cols; /* rows used by current buf. */
     int rpos = (plen+l->oldpos+l->cols)/l->cols; /* cursor relative row. */
     int rpos2; /* rpos after refresh. */
@@ -805,7 +849,11 @@ static int linenoiseEdit(int stdin_fd, int stdout_fd, char *buf, size_t buflen, 
     l.buf = buf;
     l.buflen = buflen;
     l.prompt = prompt;
+#ifdef __ROOIBOK__
+    l.plen = promptCols(prompt);
+#else
     l.plen = strlen(prompt);
+#endif
     l.oldpos = l.pos = 0;
     l.len = 0;
     l.cols = getColumns(stdin_fd, stdout_fd);
@@ -820,7 +868,11 @@ static int linenoiseEdit(int stdin_fd, int stdout_fd, char *buf, size_t buflen, 
      * initially is just an empty string. */
     linenoiseHistoryAdd("");
 
+#ifdef __ROOIBOK__
+    if (write(l.ofd,prompt,strlen(prompt)) == -1) return -1;
+#else
     if (write(l.ofd,prompt,l.plen) == -1) return -1;
+#endif
     while(1) {
         char c;
         int nread;
