@@ -43,7 +43,11 @@ namespace driver_runtime {
 
 namespace {
 
+#ifdef __ROOIBOK__
+constexpr uint64_t kStallTimeMs = 30000;
+#else
 constexpr uint64_t kStallTimeMs = 350;
+#endif
 constexpr uint64_t kStaleTimeMs = kStallTimeMs * 5;
 
 const async_ops_t g_dispatcher_ops = {

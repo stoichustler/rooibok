@@ -23,6 +23,7 @@ config("include") {
 }
 
 source_set("driver_runtime_impl") {
+  defines = [ "__ROOIBOK__" ]
   sources = [
     "api.cc",
     "arena.cc",

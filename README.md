@@ -60,6 +60,11 @@ rooibok-sdk
 
 Refer to [rooibok.md](src/rooibok/notes/rooibok.md) for the note index and reading order.
 
+
+---
+
+- [x] coai - re-implemented VIM
+
 ---
 
 EVERYDAY'S A HUSTLE.

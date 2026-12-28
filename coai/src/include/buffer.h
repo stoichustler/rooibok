@@ -1,0 +1,50 @@
+#pragma once
+
+#include "syntax.h"
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+class Buffer {
+ public:
+  Buffer();
+
+  bool load(const std::string& path);
+  bool save();
+  bool save_as(const std::string& path);
+
+  const std::string& path() const { return path_; }
+  const std::string& filetype() const { return ft_; }
+  bool dirty() const { return dirty_; }
+  bool binary() const { return binary_; }
+  size_t nlines() const { return lines_.size(); }
+  const std::string& line(size_t i) const { return lines_[i]; }
+  const std::vector<std::string>& lines() const { return lines_; }
+  Syn syn_at(size_t row, size_t col) const;
+
+  void insert(size_t row, size_t col, char32_t ch);
+  void insert_str(size_t row, size_t col, const std::string& s);
+  void erase(size_t row, size_t col);  // delete char at col
+  void backspace(size_t* row, size_t* col);
+  void split(size_t row, size_t col);  // enter
+  void join(size_t row);               // join row with row+1
+
+  void new_file(const std::string& path);
+  void set_path(const std::string& path);
+  void set_line(size_t i, std::string s);
+
+ private:
+  void detect();
+  void ensure_state() const;
+
+  std::string path_;
+  std::string ft_;
+  std::vector<std::string> lines_;
+  bool dirty_ = false;
+  bool binary_ = false;
+  bool syn_on_ = false;
+  mutable std::vector<int> syn_state_;  // start-of-line state, size nlines+1
+  mutable std::vector<Syn> syn_tok_;
+  mutable size_t syn_row_ = static_cast<size_t>(-1);
+};
