@@ -1,5 +1,7 @@
 # Virtio Vsock Test Util
 
+Hub: [../../notes/rooibok.md](../../notes/rooibok.md). CLI that starts the microbench: [../../bin/guest/README.md](../../bin/guest/README.md).
+
 This test util is included in guest images. This (along with the other similar utilities) can be
 used to provide the client side interactions for host initiated tests. The virtio vsock test util
 can run in two modes, an integration test mode invoked by integration tests that runs quickly

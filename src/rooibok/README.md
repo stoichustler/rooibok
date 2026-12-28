@@ -4,6 +4,8 @@ This directory contains the userspace portions of the Fuchsia Virtualization
 stack. For a high level overview of Fuchsia Virtualization, see [Virtualization
 Overview][ref.virtualization_overview].
 
+Reading chain: [notes/rooibok.md](notes/rooibok.md) (hub) → this file → [notes/rust.md](notes/rust.md).
+
 If you just want to start using Virtualization, see [Getting
 Started][ref.virtualization_get_started].
 
@@ -47,10 +49,6 @@ With the following fields:
     https://fuchsia.dev/fuchsia-src/development/virtualization/overview
 [ref.virtualization_get_started]:
     https://fuchsia.dev/fuchsia-src/development/virtualization/get_started
-
-# Rooibok AIbox
-
-- [x] [aibox](bin/aibox)
 
 ---
 

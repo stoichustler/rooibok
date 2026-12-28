@@ -1,5 +1,7 @@
 # LLM Basics
 
+Prev: [ML.md](ML.md). Next: [llama2.md](llama2.md). Hub: [../../../notes/rooibok.md](../../../notes/rooibok.md).
+
 A learning reference for how large language models work, from tokens to
 agents. Concepts follow the Stanford CME 295 VIP cheatsheet (Amidi & Amidi,
 Fall 2026). The last section maps those ideas onto the tiny decoder-only

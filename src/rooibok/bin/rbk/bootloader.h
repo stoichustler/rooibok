@@ -12,8 +12,8 @@
 #include "src/rooibok/bin/vmm/guest.h"
 #include "src/rooibok/bin/vmm/platform_device.h"
 
-// Load GPT uos / aibox (FIT), unpack kernel/ramdisk/DTB, jump
-// to Linux. x0 = DTB PA.
+// Load GPT uos / aibox FIT blobs (kernel/ramdisk/DTB) into guest DRAM
+// via block FIFO, jump to Linux. x0 = DTB PA.
 zx_status_t setup_bootloader(fuchsia::virtualization::GuestConfig* cfg, const PhysMem& phys_mem,
                              const DevMem& dev_mem, const std::vector<GuestMemoryRegion>& guest_mem,
                              const std::vector<PlatformDevice*>& devices, uintptr_t* guest_ip,

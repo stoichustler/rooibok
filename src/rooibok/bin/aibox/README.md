@@ -1,5 +1,7 @@
 # llama
 
+Prev: [../rbk/README.md](../rbk/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md). Next: [meta/ML.md](meta/ML.md).
+
 Host `llama` command. Port of [llama2.c](https://github.com/karpathy/llama2.c) `runq.c`
 (MIT, int8 Q8_0) plus `tokenizer.py` SentencePiece export (Llama 2 Community License).
 
@@ -42,13 +44,9 @@ Fits the 512 MiB host. GPT-2 124M does not (`meta/llmd.md`).
 
 Refer to [source code](src) for more.
 
-<!-- Reference -->
+<!-- Reference — read in this order -->
 
-- [ML.md](meta/ML.md)
-- [llama2.md](meta/llama2.md)
-- [LLM.md](meta/LLM.md)
-- [llmd.md](meta/llmd.md)
-- [roadmap.md](meta/roadmap.md)
+- [ML.md](meta/ML.md) → [LLM.md](meta/LLM.md) → [llama2.md](meta/llama2.md) → [llmd.md](meta/llmd.md) → [llama.md](meta/llama.md) → [roadmap.md](meta/roadmap.md)
 
 ---
 

@@ -343,7 +343,7 @@ static void complete_command(console_t *con, char *buffer, int *pos) {
     for (i = 0; i < nmatch; i++) {
         printf("  %s\n", matches[i]);
     }
-    fputs("➣  ", stdout);
+    fputs("➣ ", stdout);
     buffer[*pos] = 0;
     fputs(buffer, stdout);
 }
@@ -724,7 +724,7 @@ static status_t command_loop(console_t *con, int (*get_line)(const char **, void
         // read a new line if it hadn't been split previously and passed back from tokenize_command
         if (continuebuffer == NULL) {
             if (showprompt)
-                fputs("➣  ", stdout);
+                fputs("➣ ", stdout);
 
             int len = get_line(&buffer, get_line_cookie);
             if (len < 0)
@@ -1057,7 +1057,7 @@ void panic_shell_start(void) {
         return;
 
     for (;;) {
-        fputs("! ", panic_fd);
+        fputs("➤ ", panic_fd);
         read_line_panic(input_buffer, PANIC_LINE_LEN, panic_fd);
 
         int argc;

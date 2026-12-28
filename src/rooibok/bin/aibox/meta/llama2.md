@@ -1,5 +1,7 @@
 # How `llama` works (TinyStories 260K, int8)
 
+Prev: [LLM.md](LLM.md). Next: [llmd.md](llmd.md). Hub: [../../../notes/rooibok.md](../../../notes/rooibok.md).
+
 This is **not** a chatbot. It predicts the next token of a children's story,
 over and over, until `-n` steps are done.
 

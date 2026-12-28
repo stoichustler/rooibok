@@ -73,7 +73,8 @@ static char *pending_line;
 static size_t pending_line_index;
 static size_t pending_line_length;
 #ifdef __ROOIBOK__
-static int defer_prompt;
+static int defer_prompt = 1;
+static int banner_printed;
 #endif
 #endif
 
@@ -84,6 +85,18 @@ static int preadbuffer(void);
 
 #ifdef __ROOIBOK__
 #ifdef USE_LINENOISE
+STATIC void
+rooibok_banner(void)
+{
+	out1str(
+		"               _ _         _   \n"
+		"  _ _ ___  ___(_) |__  ___| |__\n"
+		" | '_/ _ \\/ _ \\ | '_ \\/ _ \\ / /\n"
+		" |_| \\___/\\___/_|_.__/\\___/_\\_\\\n"
+		"                               \n");
+	flushout(out1);
+}
+
 /* After a command, wait for Enter before linenoise redraws PS1. */
 static void wait_for_enter(void)
 {
@@ -199,6 +212,10 @@ retry:
 			if (defer_prompt && whichprompt == 1) {
 				wait_for_enter();
 				defer_prompt = 0;
+				if (!banner_printed) {
+					rooibok_banner();
+					banner_printed = 1;
+				}
 			}
 #endif
 			pending_line = linenoise(prompt);

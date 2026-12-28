@@ -1,3 +1,5 @@
+Prev: [../README.md](../README.md). Hub: [../../../notes/rooibok.md](../../../notes/rooibok.md).
+
 We build Debian images using the `debos` tool, which runs `debootstrap` and
 constructs the image in a virtual machine.
 

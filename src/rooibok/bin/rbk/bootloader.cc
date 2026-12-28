@@ -8,11 +8,14 @@
 #include <fidl/fuchsia.hardware.block.volume/cpp/wire.h>
 #include <lib/component/incoming/cpp/protocol.h>
 #include <lib/syslog/cpp/macros.h>
+#include <lib/zx/vmar.h>
 #include <string.h>
 #include <zircon/syscalls.h>
 
 #include <algorithm>
 #include <vector>
+
+#include <fuchsia/hardware/block/driver/c/banjo.h>
 
 #include "src/storage/lib/block_client/cpp/remote_block_device.h"
 #include "src/rooibok/bin/rbk/vmid.h"
@@ -28,7 +31,10 @@ constexpr char kVolume[] = "fuchsia.hardware.block.volume.Volume";
 constexpr uint32_t kArm64ImageMagic = 0x644d5241;  // ARM\x64
 constexpr uint32_t kFitLoadAny = 0xffffff00;
 constexpr uint32_t kFitLoadHigh = 0xffffff01;
-constexpr size_t kChunk = 0x100000;
+constexpr size_t kFitHdrMax = 0x10000;
+// SDHCI cache-ops physical VMOs with ZX_ERR_NOT_SUPPORTED. Bounce through a
+// paged VMO (kSdmmcPagesCount = 512 → 2 MiB). Block core splits FIFO reads.
+constexpr size_t kBounce = 0x200000;
 
 std::string TrimPartitionName(std::string_view raw) {
   while (!raw.empty() && (raw.back() == '\0' || raw.back() == ' ')) {
@@ -97,56 +103,136 @@ bool InRam(const GuestRam& ram, uint64_t pa, uint64_t size) {
   return false;
 }
 
-zx_status_t load_partition(const char* part_name, const PhysMem& phys_mem, const GuestRam& ram,
-                           uintptr_t off, size_t* size, size_t max_bytes) {
-  fidl::ClientEnd<fuchsia_hardware_block_volume::Volume> volume;
-  zx_status_t status = open_named_partition(part_name, &volume);
+zx_status_t fifo_read(block_client::RemoteBlockDevice& device, vmoid_t vmoid, uint64_t vmo_off,
+                      uint64_t dev_off, uint32_t blocks) {
+  if (blocks == 0) {
+    return ZX_OK;
+  }
+  block_fifo_request_t req = {};
+  req.command.opcode = BLOCK_OPCODE_READ;
+  req.vmoid = vmoid;
+  req.length = blocks;
+  req.vmo_offset = vmo_off;
+  req.dev_offset = dev_off;
+  zx_status_t status = device.FifoTransaction(&req, 1);
   if (status != ZX_OK) {
-    FX_LOGS(ERROR) << "GPT `" << part_name << "` not found";
-    return status;
+    FX_PLOGS(ERROR, status) << "block FIFO read " << blocks << " blocks";
+  }
+  return status;
+}
+
+struct BounceDma {
+  block_client::RemoteBlockDevice* device = nullptr;
+  zx::vmo vmo;
+  zx_vaddr_t mapped = 0;
+  storage::Vmoid vmoid;
+
+  ~BounceDma() {
+    if (device && vmoid.IsAttached()) {
+      device->BlockDetachVmo(std::move(vmoid));
+    }
+    if (mapped != 0) {
+      zx::vmar::root_self()->unmap(mapped, kBounce);
+    }
   }
 
-  const fidl::WireResult info = fidl::WireCall(volume)->GetInfo();
-  if (!info.ok()) {
-    return info.status();
-  }
-  if (info.value().is_error()) {
-    return info.value().error_value();
-  }
-  const auto& block = info.value().value()->info;
-  const size_t part_size =
-      static_cast<size_t>(block.block_size) * static_cast<size_t>(block.block_count);
-  if (part_size == 0) {
-    return ZX_ERR_IO_DATA_INTEGRITY;
-  }
-  size_t read_size = part_size;
-  if (max_bytes != 0 && max_bytes < read_size) {
-    read_size = max_bytes;
-  }
-  if (!InRam(ram, off, read_size)) {
-    FX_LOGS(ERROR) << "FIT load 0x" << std::hex << off << "+0x" << read_size
-                   << " is outside guest DRAM";
-    return ZX_ERR_NO_RESOURCES;
-  }
-
-  std::vector<uint8_t> buf(kChunk);
-  auto device = fidl::UnownedClientEnd<fuchsia_hardware_block::Block>(volume.channel().borrow());
-  size_t done = 0;
-  while (done < read_size) {
-    const size_t n = std::min(kChunk, read_size - done);
-    status = block_client::SingleReadBytes(device, buf.data(), n, done);
+  zx_status_t Init(block_client::RemoteBlockDevice* dev) {
+    device = dev;
+    zx_status_t status = zx::vmo::create(kBounce, 0, &vmo);
     if (status != ZX_OK) {
-      FX_PLOGS(ERROR, status) << "Read GPT `" << part_name << "` at +" << done;
       return status;
     }
-    // Byte copy into a mapped bank. memcpy can ldp past the last mapped byte
-    // when the window ends on a bank edge.
-    phys_mem.copy(off + done, buf.data(), n);
+    status = zx::vmar::root_self()->map(ZX_VM_PERM_READ | ZX_VM_PERM_WRITE, 0, vmo, 0, kBounce,
+                                        &mapped);
+    if (status != ZX_OK) {
+      return status;
+    }
+    status = device->BlockAttachVmo(vmo, &vmoid);
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "block AttachVmo bounce";
+    }
+    return status;
+  }
+};
+
+zx_status_t dma_blob(BounceDma& dma, uint32_t block_size, const PhysMem& phys_mem,
+                     const GuestRam& ram, uint64_t dest, uint64_t dest_max, uint64_t src_off,
+                     uint32_t size, const char* name) {
+  if (size == 0 || size > dest_max || !InRam(ram, dest, size)) {
+    FX_LOGS(ERROR) << name << " size " << size << " dest 0x" << std::hex << dest << " (max "
+                   << dest_max << ")";
+    return ZX_ERR_OUT_OF_RANGE;
+  }
+  if (block_size == 0 || kBounce % block_size != 0) {
+    return ZX_ERR_INVALID_ARGS;
+  }
+
+  const uint8_t* bounce = reinterpret_cast<const uint8_t*>(dma.mapped);
+  uint64_t done = 0;
+  while (done < size) {
+    const uint64_t file_off = src_off + done;
+    const uint64_t skip = file_off % block_size;
+    const uint64_t aligned = file_off - skip;
+    const uint64_t n = std::min(size - done, kBounce - skip);
+    const uint64_t read_blocks = (skip + n + block_size - 1) / block_size;
+    zx_status_t status =
+        fifo_read(*dma.device, dma.vmoid.get(), 0, aligned / block_size,
+                  static_cast<uint32_t>(read_blocks));
+    if (status != ZX_OK) {
+      FX_PLOGS(ERROR, status) << "DMA " << name << " from GPT +" << file_off;
+      return status;
+    }
+    // Dest sits inside a DRAM bank, not on a hole edge. memcpy is fine.
+    memcpy(phys_mem.ptr(dest + done, n), bounce + skip, n);
     done += n;
   }
-  *size = read_size;
-  FX_LOGS(INFO) << "Loaded `" << part_name << "` (" << (*size / 1024 / 1024) << " MiB) at 0x"
-                << std::hex << off;
+  FX_LOGS(INFO) << "Loaded " << name << " (" << (size / 1024) << " KiB) at 0x" << std::hex << dest;
+  return ZX_OK;
+}
+
+zx_status_t read_fit_header(block_client::RemoteBlockDevice& device, uint32_t block_size,
+                            uint64_t part_size, std::vector<uint8_t>* out) {
+  if (block_size == 0 || kFitHdrMax % block_size != 0) {
+    return ZX_ERR_INVALID_ARGS;
+  }
+  const uint64_t hdr_bytes = std::min<uint64_t>(kFitHdrMax, part_size);
+  if (hdr_bytes < sizeof(struct fdt_header) || hdr_bytes % block_size != 0) {
+    return ZX_ERR_IO_DATA_INTEGRITY;
+  }
+  zx::vmo vmo;
+  zx_status_t status = zx::vmo::create(hdr_bytes, 0, &vmo);
+  if (status != ZX_OK) {
+    return status;
+  }
+  storage::Vmoid vmoid;
+  status = device.BlockAttachVmo(vmo, &vmoid);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "FIT header AttachVmo";
+    return status;
+  }
+  status = fifo_read(device, vmoid.get(), 0, 0, static_cast<uint32_t>(hdr_bytes / block_size));
+  zx_status_t detach = device.BlockDetachVmo(std::move(vmoid));
+  if (status != ZX_OK) {
+    return status;
+  }
+  if (detach != ZX_OK) {
+    return detach;
+  }
+  out->resize(hdr_bytes);
+  status = vmo.read(out->data(), 0, hdr_bytes);
+  if (status != ZX_OK) {
+    return status;
+  }
+  if (fdt_check_header(out->data()) != 0) {
+    FX_LOGS(ERROR) << "GPT slot is not a FIT";
+    return ZX_ERR_IO_DATA_INTEGRITY;
+  }
+  const size_t fdt_len = fdt_totalsize(out->data());
+  if (fdt_len < sizeof(struct fdt_header) || fdt_len > hdr_bytes) {
+    FX_LOGS(ERROR) << "FIT FDT " << fdt_len << " does not fit " << hdr_bytes << " byte header";
+    return ZX_ERR_IO_DATA_INTEGRITY;
+  }
+  out->resize(fdt_len);
   return ZX_OK;
 }
 
@@ -251,44 +337,23 @@ uint64_t payload_pa(uint64_t load, uint64_t fallback) {
   return load;
 }
 
-zx_status_t copy_blob(const PhysMem& phys_mem, const GuestRam& ram, const void* fit,
-                      uint64_t fit_pa, size_t fit_size, const FitBlob& blob, uint64_t dest,
-                      size_t dest_max, const char* name) {
-  if (blob.size == 0 || blob.size > dest_max || !InRam(ram, dest, blob.size)) {
-    FX_LOGS(ERROR) << name << " size " << blob.size << " dest 0x" << std::hex << dest
-                   << " (max " << dest_max << ")";
+zx_status_t place_blob(BounceDma& dma, uint32_t block_size, const PhysMem& phys_mem,
+                       const GuestRam& ram, const FitBlob& blob, uint64_t dest, size_t dest_max,
+                       const char* name) {
+  if (blob.external) {
+    return dma_blob(dma, block_size, phys_mem, ram, dest, dest_max, blob.pos, blob.size, name);
+  }
+  if (blob.size == 0 || blob.size > dest_max || !InRam(ram, dest, blob.size) || !blob.embedded) {
+    FX_LOGS(ERROR) << name << " size " << blob.size << " dest 0x" << std::hex << dest;
     return ZX_ERR_OUT_OF_RANGE;
   }
-  const uint64_t dest_end = dest + blob.size;
-  const uint64_t fit_end = fit_pa + fit_size;
-  if (dest < fit_end && fit_pa < dest_end) {
-    FX_LOGS(ERROR) << name << " overlaps FIT";
-    return ZX_ERR_INVALID_ARGS;
-  }
-  // PhysMem::move/copy, not memmove: same bank-edge rule as load_partition.
-  if (blob.external) {
-    phys_mem.move(dest, fit_pa + blob.pos, blob.size);
-  } else {
-    phys_mem.copy(dest, blob.embedded, blob.size);
-  }
+  phys_mem.copy(dest, blob.embedded, blob.size);
   return ZX_OK;
 }
 
-zx_status_t unpack_fit(const PhysMem& phys_mem, const GuestRam& ram, size_t fit_size,
-                       uintptr_t* guest_ip, uintptr_t* boot_ptr) {
-  if (!InRam(ram, ram.fit, fit_size)) {
-    return ZX_ERR_NO_RESOURCES;
-  }
-  void* fit = phys_mem.ptr(ram.fit, fit_size);
-  if (fdt_check_header(fit) != 0) {
-    FX_LOGS(ERROR) << "GPT `" << ram.fit_name << "` is not a FIT";
-    return ZX_ERR_IO_DATA_INTEGRITY;
-  }
-  const size_t fdt_len = fdt_totalsize(fit);
-  if (fdt_len < sizeof(struct fdt_header) || fdt_len > fit_size) {
-    return ZX_ERR_IO_DATA_INTEGRITY;
-  }
-
+zx_status_t unpack_fit(BounceDma& dma, uint32_t block_size, uint64_t part_size,
+                       const PhysMem& phys_mem, const GuestRam& ram, const void* fit,
+                       size_t fdt_len, uintptr_t* guest_ip, uintptr_t* boot_ptr) {
   const char* kernel_name = nullptr;
   const char* fdt_name = nullptr;
   const char* ramdisk_name = nullptr;
@@ -301,26 +366,26 @@ zx_status_t unpack_fit(const PhysMem& phys_mem, const GuestRam& ram, size_t fit_
   FitBlob fdt_blob;
   FitBlob ramdisk_blob;
   int node = fit_image_node(fit, kernel_name);
-  if (node < 0 || fit_image_blob(fit, fdt_len, fit_size, node, &kernel_blob) != ZX_OK) {
+  if (node < 0 || fit_image_blob(fit, fdt_len, part_size, node, &kernel_blob) != ZX_OK) {
     FX_LOGS(ERROR) << "FIT kernel not found";
     return ZX_ERR_NOT_FOUND;
   }
   node = fit_image_node(fit, fdt_name);
-  if (node < 0 || fit_image_blob(fit, fdt_len, fit_size, node, &fdt_blob) != ZX_OK) {
+  if (node < 0 || fit_image_blob(fit, fdt_len, part_size, node, &fdt_blob) != ZX_OK) {
     FX_LOGS(ERROR) << "FIT fdt not found";
     return ZX_ERR_NOT_FOUND;
   }
   if (ramdisk_name) {
     node = fit_image_node(fit, ramdisk_name);
-    if (node < 0 || fit_image_blob(fit, fdt_len, fit_size, node, &ramdisk_blob) != ZX_OK) {
+    if (node < 0 || fit_image_blob(fit, fdt_len, part_size, node, &ramdisk_blob) != ZX_OK) {
       FX_LOGS(ERROR) << "FIT ramdisk not found";
       return ZX_ERR_NOT_FOUND;
     }
   }
 
   const uint64_t kernel_pa = payload_pa(kernel_blob.load, ram.kernel);
-  zx_status_t status = copy_blob(phys_mem, ram, fit, ram.fit, fit_size, kernel_blob, kernel_pa,
-                                 ram.kernel_max, "kernel");
+  zx_status_t status = place_blob(dma, block_size, phys_mem, ram, kernel_blob, kernel_pa,
+                                  ram.kernel_max, "kernel");
   if (status != ZX_OK) {
     return status;
   }
@@ -340,23 +405,16 @@ zx_status_t unpack_fit(const PhysMem& phys_mem, const GuestRam& ram, size_t fit_
   uint32_t ramdisk_sz = ramdisk_blob.size;
   if (ramdisk_sz != 0) {
     // Host DTB window, not FIT `load` (stale addresses overlap the FIT).
-    status = copy_blob(phys_mem, ram, fit, ram.fit, fit_size, ramdisk_blob, ramdisk_pa,
-                       ram.ramdisk_max, "ramdisk");
+    status = place_blob(dma, block_size, phys_mem, ram, ramdisk_blob, ramdisk_pa, ram.ramdisk_max,
+                        "ramdisk");
     if (status != ZX_OK) {
       return status;
     }
-    const uint64_t pad = ram.ramdisk_max - (ramdisk_pa - ram.ramdisk) - ramdisk_sz;
-    if (pad > 0) {
-      phys_mem.fill(ramdisk_pa + ramdisk_sz, 0, pad);
-      zx_cache_flush(phys_mem.ptr(ramdisk_pa, ramdisk_sz + pad), ramdisk_sz + pad,
-                     ZX_CACHE_FLUSH_DATA);
-    } else {
-      zx_cache_flush(phys_mem.ptr(ramdisk_pa, ramdisk_sz), ramdisk_sz, ZX_CACHE_FLUSH_DATA);
-    }
+    zx_cache_flush(phys_mem.ptr(ramdisk_pa, ramdisk_sz), ramdisk_sz, ZX_CACHE_FLUSH_DATA);
   }
 
   const uint64_t dtb_pa = ram.dtb;
-  status = copy_blob(phys_mem, ram, fit, ram.fit, fit_size, fdt_blob, dtb_pa, ram.dtb_max, "dtb");
+  status = place_blob(dma, block_size, phys_mem, ram, fdt_blob, dtb_pa, ram.dtb_max, "dtb");
   if (status != ZX_OK) {
     return status;
   }
@@ -430,17 +488,47 @@ zx_status_t setup_bootloader(fuchsia::virtualization::GuestConfig* cfg, const Ph
     FX_LOGS(ERROR) << "host DTB /rooibok has no " << GuestKindName(*kind) << " dram";
     return ZX_ERR_NOT_FOUND;
   }
-  if (ram->fit_max == 0) {
-    FX_LOGS(ERROR) << "FIT load window is empty";
-    return ZX_ERR_NO_RESOURCES;
+  if (ram->fit_name.empty()) {
+    FX_LOGS(ERROR) << "FIT GPT name is empty";
+    return ZX_ERR_NOT_FOUND;
   }
 
-  size_t fit_size = 0;
-  zx_status_t status = load_partition(ram->fit_name.c_str(), phys_mem, *ram, ram->fit, &fit_size,
-                                      static_cast<size_t>(ram->fit_max));
-  if (status != ZX_OK || fit_size == 0) {
-    FX_LOGS(ERROR) << "Failed to load FIT from GPT `" << ram->fit_name << "`";
-    return status != ZX_OK ? status : ZX_ERR_IO_DATA_INTEGRITY;
+  fidl::ClientEnd<fuchsia_hardware_block_volume::Volume> volume;
+  zx_status_t status = open_named_partition(ram->fit_name.c_str(), &volume);
+  if (status != ZX_OK) {
+    FX_LOGS(ERROR) << "GPT `" << ram->fit_name << "` not found";
+    return status;
   }
-  return unpack_fit(phys_mem, *ram, fit_size, guest_ip, boot_ptr);
+  auto device = block_client::RemoteBlockDevice::Create(std::move(volume));
+  if (device.is_error()) {
+    FX_PLOGS(ERROR, device.error_value()) << "block session `" << ram->fit_name << "`";
+    return device.error_value();
+  }
+
+  fuchsia_hardware_block::wire::BlockInfo info;
+  status = device.value()->BlockGetInfo(&info);
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "block info `" << ram->fit_name << "`";
+    return status;
+  }
+  const uint32_t block_size = info.block_size;
+  const uint64_t part_size = static_cast<uint64_t>(block_size) * info.block_count;
+  if (block_size == 0 || part_size == 0) {
+    return ZX_ERR_IO_DATA_INTEGRITY;
+  }
+
+  std::vector<uint8_t> fit_hdr;
+  status = read_fit_header(*device.value(), block_size, part_size, &fit_hdr);
+  if (status != ZX_OK) {
+    FX_LOGS(ERROR) << "Failed to read FIT from GPT `" << ram->fit_name << "`";
+    return status;
+  }
+  BounceDma dma;
+  status = dma.Init(device.value().get());
+  if (status != ZX_OK) {
+    FX_PLOGS(ERROR, status) << "bounce VMO";
+    return status;
+  }
+  return unpack_fit(dma, block_size, part_size, phys_mem, *ram, fit_hdr.data(), fit_hdr.size(),
+                    guest_ip, boot_ptr);
 }

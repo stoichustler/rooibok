@@ -1,5 +1,7 @@
 # Machine Learning
 
+Prev: [../README.md](../README.md). Next: [LLM.md](LLM.md). Hub: [../../../notes/rooibok.md](../../../notes/rooibok.md).
+
 A learning reference for classical ML, from a hypothesis to a trained
 model. Concepts follow the Stanford CS 229 VIP cheatsheets (Amidi &
 Amidi). The last section maps those ideas onto the tiny decoder-only

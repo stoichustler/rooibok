@@ -1,5 +1,7 @@
 # How `llmd` works (tiny GPT trainer)
 
+Prev: [llama2.md](llama2.md). Next: [llama.md](llama.md). Hub: [../../../notes/rooibok.md](../../../notes/rooibok.md).
+
 Host educational demo. Port of [llm.c](https://github.com/karpathy/llm.c)
 `train_gpt2.c` (MIT). CPU fp32, no CUDA, no OpenMP.
 

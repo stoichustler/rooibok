@@ -1,4 +1,9 @@
 # Fuchsia Guest Tool
+
+Prev: [../../notes/rust.md](../../notes/rust.md). Next: [../guest_manager_rs/README.md](../guest_manager_rs/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md).
+
+The binary is `rbk` (`output_name = "rbk"` in `BUILD.gn`). Upstream names below (`guest launch`, …) are the Fuchsia CLI; Rooibok maps them to `kick` / `info` / `vcon` / `halt` / `jolt` in `src/main.rs`.
+
 Welcome to the Fuchsia Virtualization Guest tool. This document covers the basic structure of how
 our command-line interface (CLI) tool works, so that you can make full use of it and extend it to
 fit your needs!

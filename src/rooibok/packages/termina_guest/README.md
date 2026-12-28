@@ -1,6 +1,6 @@
 # Termina Guest
 
-See `src/rooibok/README.md` for more general information.
+Hub: [../../notes/rooibok.md](../../notes/rooibok.md). Overview: [../../README.md](../../README.md).
 
 ## Building Linux kernel
 

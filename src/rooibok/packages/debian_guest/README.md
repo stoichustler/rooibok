@@ -1,5 +1,7 @@
 # Debian Guest
 
+Hub: [../../notes/rooibok.md](../../notes/rooibok.md). Next: [debos/README.md](debos/README.md). CLI to launch: [../../bin/guest/README.md](../../bin/guest/README.md).
+
 The `debian_guest` package provides a basic Linux environment based on the
 Debian Linux distribution.
 
