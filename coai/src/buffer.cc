@@ -49,6 +49,7 @@ void Buffer::new_file(const std::string& path) {
   lines_.emplace_back();
   dirty_ = false;
   binary_ = false;
+  ++rev_;
   detect();
 }
 
@@ -61,14 +62,26 @@ void Buffer::set_line(size_t i, std::string s) {
   if (i >= lines_.size()) return;
   lines_[i] = std::move(s);
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
 
-bool Buffer::load(const std::string& path) {
+void Buffer::replace_all(std::vector<std::string> lines, bool dirty) {
+  if (lines.empty()) lines.emplace_back();
+  lines_ = std::move(lines);
+  dirty_ = dirty;
+  ++rev_;
+  syn_state_.clear();
+  syn_tok_.clear();
+  syn_row_ = static_cast<size_t>(-1);
+}
+
+bool Buffer::load(const std::string& path, bool hex) {
   std::string p = path;
   struct stat st {};
   if (stat(p.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+  if (is_compressed(p)) return false;
   constexpr off_t kMax = 32 * 1024 * 1024;
   if (st.st_size < 0 || st.st_size > kMax) return false;
 
@@ -78,20 +91,9 @@ bool Buffer::load(const std::string& path) {
   raw.resize(static_cast<size_t>(st.st_size));
   if (st.st_size > 0) in.read(&raw[0], st.st_size);
   if (!in && !in.eof()) return false;
+  if (is_compressed_bytes(raw.data(), raw.size())) return false;
 
-  bool bin = false;
-  size_t probe = raw.size() < 8192 ? raw.size() : 8192;
-  int ctrl = 0;
-  for (size_t i = 0; i < probe; ++i) {
-    unsigned char c = static_cast<unsigned char>(raw[i]);
-    if (c == 0) {
-      bin = true;
-      break;
-    }
-    if (c < 0x09 || (c > 0x0d && c < 0x20)) ++ctrl;
-  }
-  if (!bin && probe > 0 && ctrl * 20 > static_cast<int>(probe)) bin = true;
-
+  bool bin = hex;
   std::vector<std::string> fresh;
   if (bin) {
     constexpr size_t kW = 16;
@@ -128,11 +130,7 @@ bool Buffer::load(const std::string& path) {
         fresh.push_back(std::move(cur));
         cur.clear();
       } else {
-        unsigned char c = static_cast<unsigned char>(raw[i]);
-        if (c < 0x20 && c != '\t' && c != '\r')
-          cur += '.';
-        else
-          cur += raw[i];
+        cur += raw[i];
       }
     }
     if (!cur.empty() || fresh.empty()) {
@@ -148,6 +146,7 @@ bool Buffer::load(const std::string& path) {
   lines_.swap(fresh);
   path_ = std::move(p);
   dirty_ = false;
+  ++rev_;
   binary_ = bin;
   if (bin) {
     ft_ = "xxd";
@@ -183,6 +182,7 @@ void Buffer::insert(size_t row, size_t col, char32_t ch) {
   if (col > lines_[row].size()) col = lines_[row].size();
   lines_[row].insert(col, enc, n);
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
@@ -192,6 +192,7 @@ void Buffer::insert_str(size_t row, size_t col, const std::string& s) {
   if (col > lines_[row].size()) col = lines_[row].size();
   lines_[row].insert(col, s);
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
@@ -202,6 +203,7 @@ void Buffer::erase(size_t row, size_t col) {
   size_t n = utf8_next(lines_[row], col) - col;
   lines_[row].erase(col, n);
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
@@ -213,6 +215,7 @@ void Buffer::backspace(size_t* row, size_t* col) {
     lines_[*row].erase(p, *col - p);
     *col = p;
     dirty_ = true;
+    ++rev_;
     syn_state_.clear();
     syn_row_ = static_cast<size_t>(-1);
     return;
@@ -224,6 +227,7 @@ void Buffer::backspace(size_t* row, size_t* col) {
   *row -= 1;
   *col = prev_len;
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
@@ -235,6 +239,7 @@ void Buffer::split(size_t row, size_t col) {
   lines_[row].resize(col);
   lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(row + 1), rest);
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
@@ -244,6 +249,7 @@ void Buffer::join(size_t row) {
   lines_[row] += lines_[row + 1];
   lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(row + 1));
   dirty_ = true;
+  ++rev_;
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <dirent.h>
 #include <fstream>
@@ -134,6 +135,20 @@ void Finder::open_buffer(const std::string& path, const std::vector<std::string>
   search();
 }
 
+void Finder::open_tags(const std::string& query, std::vector<FindHit> hits) {
+  open_hits(Mode::Tags, std::move(hits));
+  query_ = query;
+}
+
+void Finder::open_hits(Mode mode, std::vector<FindHit> hits) {
+  mode_ = mode;
+  query_.clear();
+  files_.clear();
+  buf_lines_.clear();
+  buf_path_.clear();
+  hits_ = std::move(hits);
+}
+
 void Finder::set_query(const std::string& q) {
   if (q == query_) return;
   query_ = q;
@@ -141,6 +156,9 @@ void Finder::set_query(const std::string& q) {
 }
 
 void Finder::search() {
+  if (mode_ == Mode::Tags || mode_ == Mode::Bufs || mode_ == Mode::Outline ||
+      mode_ == Mode::Complete)
+    return;
   hits_.clear();
   struct Ranked {
     int score;
@@ -188,23 +206,27 @@ void Finder::search() {
 
   if (mode_ == Mode::Buffer) {
     if (query_.empty()) return;
-    std::string n = lower(query_);
     std::string name = buf_path_;
     auto sl = name.find_last_of('/');
     if (sl != std::string::npos) name = name.substr(sl + 1);
     if (name.empty()) name = "[buffer]";
+    int nd = 1;
+    for (size_t nlines = buf_lines_.size(); nlines >= 10; nlines /= 10) ++nd;
     for (size_t i = 0; i < buf_lines_.size(); ++i) {
       const std::string& line = buf_lines_[i];
-      size_t at = lower(line).find(n);
+      size_t at = line.find(query_);
       if (at == std::string::npos) continue;
       FindHit h;
       h.kind = FindHit::Word;
       h.path = buf_path_;
       h.line = static_cast<int>(i + 1);
       h.col = static_cast<int>(at);
+      h.len = static_cast<int>(query_.size());
       std::string text = line;
       while (!text.empty() && (text[0] == ' ' || text[0] == '\t')) text.erase(text.begin());
-      h.label = std::to_string(h.line) + "  " + text;
+      char num[16];
+      std::snprintf(num, sizeof(num), "%*d", nd, h.line);
+      h.label = std::string(num) + "  " + text;
       h.preview = line;
       hits_.push_back(h);
       if (hits_.size() >= static_cast<size_t>(kMaxWordHits)) return;
@@ -213,7 +235,6 @@ void Finder::search() {
   }
 
   if (query_.empty()) return;
-  std::string n = lower(query_);
   std::vector<Ranked> words;
   for (const auto& path : files_) {
     if (static_cast<int>(words.size()) >= kMaxWordHits) break;
@@ -227,13 +248,14 @@ void Finder::search() {
     while (std::getline(in, line)) {
       ++lineno;
       if (!line.empty() && line.back() == '\r') line.pop_back();
-      size_t at = lower(line).find(n);
+      size_t at = line.find(query_);
       if (at == std::string::npos) continue;
       FindHit h;
       h.kind = FindHit::Word;
       h.path = path;
       h.line = lineno;
       h.col = static_cast<int>(at);
+      h.len = static_cast<int>(query_.size());
       h.label = rel + ":" + std::to_string(lineno);
       h.preview = line;
       if (h.preview.size() > 80) h.preview.resize(80);

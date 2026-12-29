@@ -10,10 +10,11 @@ const Theme kTheme = {
     {18, 18, 20},     // bg_base
     {36, 34, 40},     // bg_light
     {12, 12, 14},     // bg_dark
+    {26, 24, 30},     // bg_raised
     {196, 92, 168},   // accent
     {232, 230, 227},  // text_primary
-    {156, 152, 160},  // text_secondary
-    {88, 86, 94},     // gray_dim
+    {176, 172, 180},  // text_secondary
+    {130, 126, 136},  // gray_dim
     {220, 80, 80},    // error
     {80, 180, 120},   // success
 };

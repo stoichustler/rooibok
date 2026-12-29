@@ -4,7 +4,7 @@ CPPFLAGS ?= -Isrc/include
 LDFLAGS ?= -rdynamic
 
 OUT = out
-SRC = src/main.cc src/debug.cc src/theme.cc src/utf8.cc src/term.cc src/buffer.cc src/tree.cc src/find.cc src/shell.cc src/filetype.cc src/syntax.cc src/agent.cc src/editor.cc
+SRC = src/main.cc src/debug.cc src/theme.cc src/utf8.cc src/term.cc src/buffer.cc src/tree.cc src/find.cc src/shell.cc src/filetype.cc src/syntax.cc src/agent.cc src/diff.cc src/tags.cc src/editor.cc
 OBJ = $(patsubst src/%.cc,$(OUT)/%.o,$(SRC))
 
 .PHONY: all clean debug

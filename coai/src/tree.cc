@@ -110,3 +110,34 @@ int Tree::index_of(const std::string& path) const {
   }
   return -1;
 }
+
+int Tree::reveal(const std::string& path) {
+  if (path.empty() || root_.empty()) return -1;
+  if (path.size() < root_.size() || path.compare(0, root_.size(), root_) != 0) return -1;
+  if (path.size() > root_.size() && path[root_.size()] != '/') return -1;
+  std::string rest = path.size() == root_.size() ? std::string() : path.substr(root_.size() + 1);
+  TreeNode* n = &root_node_;
+  size_t i = 0;
+  while (i < rest.size()) {
+    size_t sl = rest.find('/', i);
+    std::string part = rest.substr(i, sl == std::string::npos ? std::string::npos : sl - i);
+    if (part.empty()) break;
+    if (!n->expanded || n->kids.empty()) {
+      n->expanded = true;
+      load_kids(n);
+    }
+    TreeNode* next = nullptr;
+    for (auto& c : n->kids) {
+      if (c.name == part) {
+        next = &c;
+        break;
+      }
+    }
+    if (!next) break;
+    n = next;
+    if (sl == std::string::npos) break;
+    i = sl + 1;
+  }
+  flatten();
+  return index_of(path);
+}

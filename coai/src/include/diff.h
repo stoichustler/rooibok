@@ -1,0 +1,47 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+struct DiffFile {
+  std::string path;   // repo-relative
+  char status = 'M';  // M A D
+};
+
+struct DiffRow {
+  enum Kind { Same, Del, Add, Gap };
+  Kind left_kind = Gap;
+  Kind right_kind = Gap;
+  int left_no = 0;   // 1-based; 0 = empty
+  int right_no = 0;
+  std::string left;
+  std::string right;
+};
+
+class DiffView {
+ public:
+  bool open();
+  void close();
+  bool empty() const { return files_.empty(); }
+  const std::string& error() const { return err_; }
+  size_t size() const { return files_.size(); }
+  const DiffFile& file(size_t i) const { return files_[i]; }
+  const std::vector<DiffRow>& rows() const { return rows_; }
+  int first_change() const;
+  size_t sel() const { return sel_; }
+  void select(size_t i);
+  const std::string& path() const { return path_; }
+  void load_path(const std::string& path, const std::vector<std::string>& buf_lines);
+  // Per-line git mark for the current buffer: ' ' same, '+' add, '~' change, '-' deleted-above.
+  std::vector<char> line_marks(const std::string& path, const std::vector<std::string>& lines);
+
+ private:
+  void collect();
+  void load(size_t i, const std::string& cur_path, const std::vector<std::string>& buf_lines);
+
+  std::vector<DiffFile> files_;
+  std::vector<DiffRow> rows_;
+  size_t sel_ = 0;
+  std::string path_;
+  std::string err_;
+};

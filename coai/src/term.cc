@@ -6,8 +6,11 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 #include <poll.h>
@@ -30,6 +33,156 @@ int write_all(const char* p, size_t n) {
     n -= static_cast<size_t>(w);
   }
   return 0;
+}
+
+bool pipe_to(const char* const argv[], const std::string& text) {
+  int fds[2];
+  if (pipe(fds) < 0) return false;
+  pid_t pid = fork();
+  if (pid < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return false;
+  }
+  if (pid == 0) {
+    close(fds[1]);
+    if (dup2(fds[0], STDIN_FILENO) < 0) _exit(127);
+    close(fds[0]);
+    int null = open("/dev/null", O_WRONLY);
+    if (null >= 0) {
+      dup2(null, STDOUT_FILENO);
+      dup2(null, STDERR_FILENO);
+      if (null > 2) close(null);
+    }
+    execvp(argv[0], const_cast<char* const*>(argv));
+    _exit(127);
+  }
+  close(fds[0]);
+  const char* p = text.data();
+  size_t n = text.size();
+  bool ok = true;
+  while (n) {
+    ssize_t w = ::write(fds[1], p, n);
+    if (w < 0) {
+      ok = false;
+      break;
+    }
+    p += w;
+    n -= static_cast<size_t>(w);
+  }
+  close(fds[1]);
+  int st = 0;
+  if (waitpid(pid, &st, 0) < 0) return false;
+  return ok && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+std::string pipe_from(const char* const argv[]) {
+  int fds[2];
+  if (pipe(fds) < 0) return {};
+  pid_t pid = fork();
+  if (pid < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return {};
+  }
+  if (pid == 0) {
+    close(fds[0]);
+    if (dup2(fds[1], STDOUT_FILENO) < 0) _exit(127);
+    close(fds[1]);
+    int null = open("/dev/null", O_RDONLY);
+    if (null >= 0) {
+      dup2(null, STDIN_FILENO);
+      if (null > 2) close(null);
+    }
+    int enull = open("/dev/null", O_WRONLY);
+    if (enull >= 0) {
+      dup2(enull, STDERR_FILENO);
+      if (enull > 2) close(enull);
+    }
+    execvp(argv[0], const_cast<char* const*>(argv));
+    _exit(127);
+  }
+  close(fds[1]);
+  std::string out;
+  char buf[4096];
+  for (;;) {
+    ssize_t n = ::read(fds[0], buf, sizeof(buf));
+    if (n <= 0) break;
+    out.append(buf, static_cast<size_t>(n));
+    if (out.size() > 1u << 20) break;
+  }
+  close(fds[0]);
+  int st = 0;
+  waitpid(pid, &st, 0);
+  if (!(WIFEXITED(st) && WEXITSTATUS(st) == 0)) return {};
+  return out;
+}
+
+std::string b64_encode(const std::string& text) {
+  static const char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string b64;
+  b64.reserve((text.size() + 2) / 3 * 4);
+  size_t i = 0;
+  while (i + 2 < text.size()) {
+    unsigned n = (static_cast<unsigned char>(text[i]) << 16) |
+                 (static_cast<unsigned char>(text[i + 1]) << 8) |
+                 static_cast<unsigned char>(text[i + 2]);
+    b64.push_back(kTab[(n >> 18) & 63]);
+    b64.push_back(kTab[(n >> 12) & 63]);
+    b64.push_back(kTab[(n >> 6) & 63]);
+    b64.push_back(kTab[n & 63]);
+    i += 3;
+  }
+  if (i < text.size()) {
+    unsigned n = static_cast<unsigned char>(text[i]) << 16;
+    if (i + 1 < text.size()) n |= static_cast<unsigned char>(text[i + 1]) << 8;
+    b64.push_back(kTab[(n >> 18) & 63]);
+    b64.push_back(kTab[(n >> 12) & 63]);
+    b64.push_back(i + 1 < text.size() ? kTab[(n >> 6) & 63] : '=');
+    b64.push_back('=');
+  }
+  return b64;
+}
+
+int b64_val(char c) {
+  if (c >= 'A' && c <= 'Z') return c - 'A';
+  if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+  if (c >= '0' && c <= '9') return c - '0' + 52;
+  if (c == '+') return 62;
+  if (c == '/') return 63;
+  return -1;
+}
+
+std::string b64_decode(const std::string& s) {
+  std::string out;
+  int acc = 0, n = 0;
+  for (char c : s) {
+    if (c == '=' || c == '\n' || c == '\r') break;
+    int v = b64_val(c);
+    if (v < 0) continue;
+    acc = (acc << 6) | v;
+    n += 6;
+    if (n >= 8) {
+      n -= 8;
+      out.push_back(static_cast<char>((acc >> n) & 0xff));
+    }
+  }
+  return out;
+}
+
+void copy_local(const std::string& text) {
+  if (std::getenv("WAYLAND_DISPLAY")) {
+    const char* wl[] = {"wl-copy", nullptr};
+    if (pipe_to(wl, text)) return;
+  }
+  if (std::getenv("DISPLAY")) {
+    const char* xclip[] = {"xclip", "-selection", "clipboard", nullptr};
+    if (pipe_to(xclip, text)) return;
+    const char* xsel[] = {"xsel", "--clipboard", "--input", nullptr};
+    if (pipe_to(xsel, text)) return;
+  }
+  const char* pb[] = {"pbcopy", nullptr};
+  pipe_to(pb, text);
 }
 
 }  // namespace
@@ -106,7 +259,7 @@ void Term::clear() {
 void Term::put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse) {
   if (y < 0 || x < 0 || y >= rows_ || x >= cols_) return;
   Cell& c = cur_[static_cast<size_t>(y * cols_ + x)];
-  c.ch = ch ? ch : U' ';
+  c.ch = ch;  // 0 = skip cell (right half of a wide rune), like Vim ScreenLines
   c.fg = fg;
   c.bg = bg;
   c.reverse = reverse;
@@ -136,10 +289,36 @@ void Term::fill_row(int y, int x, int n, Rgb bg) {
   for (int i = 0; i < n; ++i) put(y, x + i, U' ', kTheme.text_primary, bg);
 }
 
+void Term::dim() {
+  const Rgb veil = kTheme.bg_dark;
+  auto mix = [](uint8_t a, uint8_t b, int aw, int bw) {
+    return static_cast<uint8_t>((a * aw + b * bw) / (aw + bw));
+  };
+  for (Cell& c : cur_) {
+    c.bg.r = mix(c.bg.r, veil.r, 2, 3);
+    c.bg.g = mix(c.bg.g, veil.g, 2, 3);
+    c.bg.b = mix(c.bg.b, veil.b, 2, 3);
+    c.fg.r = mix(c.fg.r, veil.r, 1, 2);
+    c.fg.g = mix(c.fg.g, veil.g, 1, 2);
+    c.fg.b = mix(c.fg.b, veil.b, 1, 2);
+  }
+}
+
 void Term::cursor(int y, int x) {
   cy_ = y;
   cx_ = x;
+  cursor_on_ = false;  // Vim: invert the glyph, no magenta block
+  if (y < 0 || x < 0 || y >= rows_ || x >= cols_) return;
+  size_t i = static_cast<size_t>(y * cols_ + x);
+  if (cur_[i].ch == 0 && x > 0) {
+    --x;
+    --i;
+  }
+  cur_[i].reverse = true;
+  if (x + 1 < cols_ && cur_[i + 1].ch == 0) cur_[i + 1].reverse = true;
 }
+
+void Term::hide_cursor() { cursor_on_ = false; }
 
 void Term::mouse_tracking(bool on) {
   const char* seq = on ? "\x1b[?1000h\x1b[?1002h\x1b[?1006h" : "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
@@ -147,30 +326,108 @@ void Term::mouse_tracking(bool on) {
 }
 
 void Term::copy_clipboard(const std::string& text) {
-  static const char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string b64;
-  b64.reserve((text.size() + 2) / 3 * 4);
-  size_t i = 0;
-  while (i + 2 < text.size()) {
-    unsigned n = (static_cast<unsigned char>(text[i]) << 16) |
-                 (static_cast<unsigned char>(text[i + 1]) << 8) |
-                 static_cast<unsigned char>(text[i + 2]);
-    b64.push_back(kTab[(n >> 18) & 63]);
-    b64.push_back(kTab[(n >> 12) & 63]);
-    b64.push_back(kTab[(n >> 6) & 63]);
-    b64.push_back(kTab[n & 63]);
-    i += 3;
-  }
-  if (i < text.size()) {
-    unsigned n = static_cast<unsigned char>(text[i]) << 16;
-    if (i + 1 < text.size()) n |= static_cast<unsigned char>(text[i + 1]) << 8;
-    b64.push_back(kTab[(n >> 18) & 63]);
-    b64.push_back(kTab[(n >> 12) & 63]);
-    b64.push_back(i + 1 < text.size() ? kTab[(n >> 6) & 63] : '=');
-    b64.push_back('=');
-  }
-  std::string seq = "\x1b]52;c;" + b64 + "\x07";
+  clip_ = text;
+  std::string seq = "\x1b]52;c;" + b64_encode(text) + "\x07";
   write_all(seq.data(), seq.size());
+  copy_local(text);
+}
+
+int Term::read_byte(int timeout_ms) {
+  if (unread_i_ < unread_seq_.size()) {
+    unsigned char c = static_cast<unsigned char>(unread_seq_[unread_i_++]);
+    if (unread_i_ >= unread_seq_.size()) {
+      unread_seq_.clear();
+      unread_i_ = 0;
+    }
+    return c;
+  }
+  pollfd p{STDIN_FILENO, POLLIN, 0};
+  int pr;
+  do {
+    pr = poll(&p, 1, timeout_ms);
+  } while (pr < 0 && errno == EINTR);
+  if (pr == 0) return -2;
+  if (pr < 0) return -1;
+  unsigned char c;
+  ssize_t n;
+  do {
+    n = ::read(STDIN_FILENO, &c, 1);
+  } while (n < 0 && errno == EINTR);
+  if (n <= 0) return -1;
+  return c;
+}
+
+std::string Term::osc52_query() {
+  const char seq[] = "\x1b]52;c;?\x07";
+  write_all(seq, sizeof(seq) - 1);
+  std::string raw;
+  raw.reserve(256);
+  int idle = 0;
+  for (;;) {
+    int c = read_byte(idle == 0 ? 200 : 80);
+    if (c == -2) {
+      if (!raw.empty() && idle > 0) break;
+      ++idle;
+      if (idle > 4) break;
+      continue;
+    }
+    if (c < 0) break;
+    idle = 1;
+    raw.push_back(static_cast<char>(c));
+    if (raw.size() > 1u << 20) break;
+    if ((c == 0x07 && raw.find("\x1b]52") != std::string::npos) ||
+        (c == '\\' && raw.size() >= 2 && raw[raw.size() - 2] == 0x1b &&
+         raw.find("\x1b]52") != std::string::npos)) {
+      break;
+    }
+  }
+  auto pos = raw.find("\x1b]52");
+  if (pos == std::string::npos) {
+    unread_seq_ = raw;
+    unread_i_ = 0;
+    return {};
+  }
+  if (pos > 0) {
+    unread_seq_ = raw.substr(0, pos);
+    unread_i_ = 0;
+  }
+  std::string body = raw.substr(pos);
+  auto semi = body.find(';', 5);
+  if (semi == std::string::npos) return {};
+  semi = body.find(';', semi + 1);
+  if (semi == std::string::npos) return {};
+  size_t start = semi + 1;
+  size_t end = body.size();
+  if (!body.empty() && body.back() == 0x07) --end;
+  else if (body.size() >= 2 && body[body.size() - 2] == 0x1b && body.back() == '\\')
+    end -= 2;
+  std::string b64 = body.substr(start, end - start);
+  if (b64.empty() || b64 == "?") return {};
+  return b64_decode(b64);
+}
+
+std::string Term::paste_clipboard() {
+  if (std::getenv("WAYLAND_DISPLAY")) {
+    const char* wl[] = {"wl-paste", "-n", nullptr};
+    std::string s = pipe_from(wl);
+    if (!s.empty()) return s;
+  }
+  if (std::getenv("DISPLAY")) {
+    const char* xclip[] = {"xclip", "-selection", "clipboard", "-o", nullptr};
+    std::string s = pipe_from(xclip);
+    if (!s.empty()) return s;
+    const char* xsel[] = {"xsel", "--clipboard", "--output", nullptr};
+    s = pipe_from(xsel);
+    if (!s.empty()) return s;
+  }
+  {
+    const char* pb[] = {"pbpaste", nullptr};
+    std::string s = pipe_from(pb);
+    if (!s.empty()) return s;
+  }
+  std::string s = osc52_query();
+  if (!s.empty()) return s;
+  return clip_;
 }
 
 void Term::present() {
@@ -210,7 +467,7 @@ void Term::present() {
           c.bg.r == p.bg.r && c.bg.g == p.bg.g && c.bg.b == p.bg.b && c.reverse == p.reverse) {
         continue;
       }
-      if (c.ch == 0) continue;  // second cell of a wide rune
+      if (c.ch == 0) continue;  // Vim utf_off2cells: skip right half of a wide rune
       if (y != last_y || x != last_x + 1) {
         char buf[32];
         std::snprintf(buf, sizeof(buf), "\x1b[%d;%dH", y + 1, x + 1);
@@ -224,12 +481,14 @@ void Term::present() {
       char enc[4];
       size_t n = utf8_encode(c.ch ? c.ch : U' ', enc);
       out.append(enc, n);
+      int w = rune_width(c.ch ? c.ch : U' ');
+      if (w < 1) w = 1;
       last_y = y;
-      last_x = x;
+      last_x = x + w - 1;
     }
   }
   out += sgr_reset();
-  {
+  if (cursor_on_) {
     char buf[32];
     int y = cy_;
     int x = cx_;
@@ -239,8 +498,8 @@ void Term::present() {
     if (x >= cols_) x = cols_ - 1;
     std::snprintf(buf, sizeof(buf), "\x1b[%d;%dH", y + 1, x + 1);
     out += buf;
+    out += "\x1b[?25h";
   }
-  out += "\x1b[?25h";
   write_all(out.data(), out.size());
   prev_ = cur_;
   first_ = false;
@@ -385,19 +644,10 @@ int Term::read_key(int timeout_ms) {
     have_unread_ = false;
     return unread_;
   }
-  pollfd p{STDIN_FILENO, POLLIN, 0};
-  int pr;
-  do {
-    pr = poll(&p, 1, timeout_ms);
-  } while (pr < 0 && errno == EINTR);
-  if (pr == 0) return 0;
-  if (pr < 0) return -1;
-  unsigned char c;
-  ssize_t n;
-  do {
-    n = ::read(STDIN_FILENO, &c, 1);
-  } while (n < 0 && errno == EINTR);
-  if (n <= 0) return -1;
+  int c0 = read_byte(timeout_ms);
+  if (c0 == -2) return 0;
+  if (c0 < 0) return -1;
+  unsigned char c = static_cast<unsigned char>(c0);
   if (c == 0x1b) return decode_escape();
   if (c == 0x7f || c == 0x08) return kKeyBackspace;
   if (c == '\n') return kKeyEnter;
@@ -412,9 +662,9 @@ int Term::read_key(int timeout_ms) {
   else return c;
   size_t got = 0;
   while (got < static_cast<size_t>(need)) {
-    if (poll(&p, 1, 25) <= 0) break;
-    ssize_t r = ::read(STDIN_FILENO, rest + 1 + got, 1);
-    if (r <= 0) break;
+    int b = read_byte(25);
+    if (b < 0) break;
+    rest[1 + got] = static_cast<char>(b);
     ++got;
   }
   char32_t cp;

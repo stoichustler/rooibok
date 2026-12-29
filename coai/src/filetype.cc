@@ -154,3 +154,39 @@ std::string detect_filetype(const std::string& path, const std::vector<std::stri
   }
   return {};
 }
+
+bool is_compressed(const std::string& path) {
+  std::string name = lower(basename(path));
+  static const char* kExt[] = {"gz",  "tgz", "bz2", "tbz", "tbz2", "xz",  "txz", "lz",  "lzma",
+                               "zst", "zstd","lz4", "br",  "zip",  "jar", "war", "ear", "apk",
+                               "7z",  "rar", "cab", "deb", "rpm",  "iso", "dmg", "whl", "egg",
+                               "sz",  "snappy", nullptr};
+  std::string ext = ext_of(name);
+  for (int i = 0; kExt[i]; ++i)
+    if (ext == kExt[i]) return true;
+  if (name.size() > 7 && name.compare(name.size() - 7, 7, ".tar.gz") == 0) return true;
+  if (name.size() > 8 && name.compare(name.size() - 8, 8, ".tar.bz2") == 0) return true;
+  if (name.size() > 7 && name.compare(name.size() - 7, 7, ".tar.xz") == 0) return true;
+  return false;
+}
+
+bool is_compressed_bytes(const void* data, size_t n) {
+  if (!data || n < 2) return false;
+  const unsigned char* p = static_cast<const unsigned char*>(data);
+  if (n >= 2 && p[0] == 0x1f && p[1] == 0x8b) return true;              // gzip
+  if (n >= 3 && p[0] == 'B' && p[1] == 'Z' && p[2] == 'h') return true;  // bzip2
+  if (n >= 6 && p[0] == 0xfd && p[1] == '7' && p[2] == 'z' && p[3] == 'X' && p[4] == 'Z' &&
+      p[5] == 0x00)
+    return true;  // xz
+  if (n >= 4 && p[0] == 0x28 && p[1] == 0xb5 && p[2] == 0x2f && p[3] == 0xfd) return true;  // zstd
+  if (n >= 4 && p[0] == 0x04 && p[1] == 0x22 && p[2] == 0x4d && p[3] == 0x18) return true;  // lz4
+  if (n >= 4 && p[0] == 'P' && p[1] == 'K' && (p[2] == 0x03 || p[2] == 0x05 || p[2] == 0x07) &&
+      (p[3] == 0x04 || p[3] == 0x06 || p[3] == 0x08))
+    return true;  // zip
+  if (n >= 6 && p[0] == '7' && p[1] == 'z' && p[2] == 0xbc && p[3] == 0xaf && p[4] == 0x27 &&
+      p[5] == 0x1c)
+    return true;  // 7z
+  if (n >= 7 && p[0] == 'R' && p[1] == 'a' && p[2] == 'r' && p[3] == '!') return true;  // rar
+  if (n >= 4 && p[0] == 0x1f && p[1] == 0x9d) return true;  // compress .Z
+  return false;
+}

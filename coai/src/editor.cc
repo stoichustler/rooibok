@@ -1,6 +1,8 @@
 #include "editor.h"
 
 #include "debug.h"
+#include "filetype.h"
+#include "syntax.h"
 #include "utf8.h"
 
 #include <algorithm>
@@ -52,6 +54,8 @@ Box tree_box(int rows, int cols) {
   return b;
 }
 
+Rgb match_bg() { return kTheme.accent; }
+
 void clip_put(Term& term, int y, int x, int max_w, const std::string& s, Rgb fg, Rgb bg,
               bool reverse) {
   if (max_w <= 0) return;
@@ -63,13 +67,28 @@ void clip_put(Term& term, int y, int x, int max_w, const std::string& s, Rgb fg,
   term.put_str(y, x, slice, fg, bg, reverse);
 }
 
+void put_match_span(Term& term, int y, int x, int max_w, const std::string& s, size_t col, size_t len,
+                    Rgb fg, Rgb bg) {
+  clip_put(term, y, x, max_w, s, fg, bg, false);
+  if (max_w < 1 || len == 0 || col >= s.size()) return;
+  size_t end = col + len;
+  if (end > s.size()) end = s.size();
+  int x0 = display_width(s, col);
+  int x1 = display_width(s, end);
+  if (x0 >= max_w) return;
+  int hw = x1 - x0;
+  if (x0 + hw > max_w) hw = max_w - x0;
+  if (hw < 1) return;
+  clip_put(term, y, x + x0, hw, s.substr(col, end - col), kTheme.text_primary, match_bg(), false);
+}
+
 void draw_hline(Term& term, int y, int x, int n, char32_t ch, Rgb fg, Rgb bg) {
   for (int i = 0; i < n; ++i) term.put(y, x + i, ch, fg, bg);
 }
 
 Box find_query_box(int rows, int cols) { return command_box(rows, cols); }
 
-void find_pair_boxes(int rows, int cols, Box* list, Box* content) {
+void find_pair_boxes(int rows, int cols, Box* list, Box* content, bool wide_list = false) {
   Box q = find_query_box(rows, cols);
   Box band;
   band.x = q.x;
@@ -80,8 +99,13 @@ void find_pair_boxes(int rows, int cols, Box* list, Box* content) {
 
   constexpr int kGap = 1;
   int list_w = band.w / 3;
-  if (list_w < 18) list_w = std::min(18, (band.w - kGap) / 2);
-  if (list_w > band.w - kGap - 12) list_w = (band.w - kGap) / 2;
+  if (wide_list) {
+    list_w = (band.w - kGap) * 2 / 3;
+    if (list_w > band.w - kGap - 16) list_w = band.w - kGap - 16;
+  } else {
+    if (list_w < 18) list_w = std::min(18, (band.w - kGap) / 2);
+    if (list_w > band.w - kGap - 12) list_w = (band.w - kGap) / 2;
+  }
   if (list_w < 4) list_w = std::max(0, band.w);
 
   list->y = band.y;
@@ -94,6 +118,41 @@ void find_pair_boxes(int rows, int cols, Box* list, Box* content) {
   content->h = band.h;
   content->w = band.x + band.w - content->x;
   if (content->w < 0) content->w = 0;
+}
+
+void diff_boxes(int rows, int cols, Box* list, Box* left, Box* right) {
+  Box band;
+  band.x = kPadH;
+  band.w = cols - 2 * kPadH;
+  if (band.w < 8) band.w = std::max(0, cols);
+  band.y = kPadV;
+  band.h = rows - 2 * kPadV - kFooter;
+  if (band.h < 6) band.h = std::max(0, rows - kFooter);
+
+  constexpr int kGap = 1;
+  int list_w = band.w / 5;
+  if (list_w < 18) list_w = std::min(18, band.w / 4);
+  if (list_w > 28) list_w = 28;
+  if (list_w > band.w / 3) list_w = band.w / 3;
+  if (list_w < 4) list_w = std::max(0, band.w / 4);
+
+  list->y = band.y;
+  list->x = band.x;
+  list->h = band.h;
+  list->w = list_w;
+
+  int rest = band.x + band.w - (list->x + list->w + kGap);
+  int pane = (rest - kGap) / 2;
+  if (pane < 8) pane = std::max(0, (rest - kGap) / 2);
+  left->y = band.y;
+  left->x = list->x + list->w + kGap;
+  left->h = band.h;
+  left->w = pane;
+  right->y = band.y;
+  right->x = left->x + left->w + kGap;
+  right->h = band.h;
+  right->w = band.x + band.w - right->x;
+  if (right->w < 0) right->w = 0;
 }
 
 void agent_boxes(int rows, int cols, Box* reply, Box* prompt) {
@@ -113,6 +172,17 @@ void agent_boxes(int rows, int cols, Box* reply, Box* prompt) {
   reply->y = y;
   reply->h = prompt->y - 1 - y;
   if (reply->h < 3) reply->h = 3;
+}
+
+Rgb sel_chip() { return kTheme.bg_raised; }
+
+void draw_sel_chip(Term& term, int y, int x, int max_w, const std::string& s, Rgb fg, Rgb bg) {
+  int chip_w = display_width(s, s.size()) + 2;
+  if (chip_w > max_w) chip_w = max_w;
+  if (chip_w < 1) chip_w = max_w;
+  term.fill_row(y, x, chip_w, sel_chip());
+  clip_put(term, y, x, max_w, s, fg, sel_chip(), false);
+  (void)bg;
 }
 
 void draw_box_frame(Term& term, Box b, const char* title, Rgb border, Rgb bg) {
@@ -236,22 +306,510 @@ std::vector<std::string> file_slice(const std::string& path, int center_line, in
   if (out.empty() && !line.empty()) out.push_back(line);
   return out;
 }
+
+void draw_run_bar(Term& term, int y) {
+  const int cols = term.cols();
+  if (y < 0 || y >= term.rows()) return;
+  term.fill_row(y, 0, cols, kTheme.bg_dark);
+  timespec ts {};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  int phase = static_cast<int>((ts.tv_sec * 1000 + ts.tv_nsec / 1000000) / 40);
+  constexpr int kWave = 16;
+  int x0 = kPadH;
+  int x1 = cols - kPadH;
+  if (x1 <= x0) return;
+  for (int x = x0; x < x1; ++x) {
+    int d = (x - phase) % kWave;
+    if (d < 0) d += kWave;
+    Rgb c = kTheme.gray_dim;
+    if (d == 0) c = kTheme.accent;
+    else if (d == 1 || d == kWave - 1) c = kTheme.text_secondary;
+    term.put(y, x, U'─', c, kTheme.bg_dark);
+  }
+}
 }  // namespace
 
-Editor::Editor(Term& term, bool splash) : term_(term), splash_(splash) {}
+Editor::Editor(Term& term, bool splash) : term_(term), splash_(splash) {
+  clock_gettime(CLOCK_MONOTONIC, &pomo_t0_);
+}
+
+bool Editor::show_tabs() const {
+  if (splash_) return false;
+  if (!bufs_.empty()) return true;
+  return !buf_.path().empty() || buf_.dirty();
+}
+
+int Editor::text_top() const { return show_tabs() ? 2 : kPadV; }
+
+int Editor::text_inner_h() const {
+  int h = term_.rows() - text_top() - kPadV - kFooter;
+  return h < 1 ? 1 : h;
+}
+
+std::string tab_name(const Buffer& b) {
+  std::string p = b.path();
+  auto sl = p.find_last_of('/');
+  if (sl != std::string::npos) p = p.substr(sl + 1);
+  if (p.empty()) p = "[no name]";
+  if (b.dirty()) p += " ·";
+  return p;
+}
+
+void Editor::pomo_label(char* out, size_t n, Rgb* fg) const {
+  timespec now {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  long elapsed = (now.tv_sec - pomo_t0_.tv_sec);
+  if (elapsed < 0) elapsed = 0;
+  constexpr long kWork = 45 * 60;
+  constexpr long kIdle = 5 * 60;
+  long cycle = kWork + kIdle;
+  long t = elapsed % cycle;
+  bool work = t < kWork;
+  long left = work ? (kWork - t) : (cycle - t);
+  int mm = static_cast<int>(left / 60);
+  int ss = static_cast<int>(left % 60);
+  if (fg) *fg = work ? kTheme.accent : kTheme.text_secondary;
+  std::snprintf(out, n, work ? "🍅 %d:%02d" : "󰒲 %d:%02d", mm, ss);
+}
+
+int Editor::pomo_width() const {
+  char buf[32];
+  Rgb fg;
+  pomo_label(buf, sizeof(buf), &fg);
+  return display_width(buf, std::strlen(buf)) + 1;
+}
+
+void Editor::draw_pomo() {
+  if (splash_) return;
+  char buf[32];
+  Rgb fg;
+  pomo_label(buf, sizeof(buf), &fg);
+  int w = display_width(buf, std::strlen(buf));
+  int x = term_.cols() - kPadH - w;
+  if (x < 0) x = 0;
+  term_.put_str(0, x, buf, fg, kTheme.bg_dark);
+}
+
+void Editor::draw_tabs() {
+  tab_hits_.clear();
+  if (!show_tabs()) return;
+  const int cols = term_.cols();
+  term_.fill_row(0, 0, cols, kTheme.bg_dark);
+  int x = 1;
+  int tab_max = cols - kPadH - pomo_width();
+  if (tab_max < 8) tab_max = cols / 2;
+  auto draw_one = [&](const std::string& name, const std::string& path, bool on, size_t idx) {
+    std::string label = std::string(" ") + file_icon(path, false, false) + " " + name + " ";
+    int w = display_width(label, label.size());
+    if (x >= tab_max) return;
+    if (x + w > tab_max) w = tab_max - x;
+    Rgb bg = on ? kTheme.bg_light : kTheme.bg_dark;
+    Rgb fg = on ? kTheme.text_primary : kTheme.gray_dim;
+    term_.fill_row(0, x, w, bg);
+    clip_put(term_, 0, x, w, label, fg, bg, false);
+    TabHit t;
+    t.x0 = x;
+    t.x1 = x + w;
+    t.idx = idx;
+    tab_hits_.push_back(t);
+    x += w;
+  };
+  draw_one(tab_name(buf_), buf_.path(), true, static_cast<size_t>(-1));
+  for (size_t i = 0; i < bufs_.size(); ++i) {
+    if (!buf_.path().empty() && bufs_[i].buf.path() == buf_.path()) continue;
+    draw_one(tab_name(bufs_[i].buf), bufs_[i].buf.path(), false, i);
+  }
+  draw_run_bar(term_, 1);
+}
+
+bool Editor::click_tab(int mx) {
+  for (const auto& t : tab_hits_) {
+    if (mx >= t.x0 && mx < t.x1) {
+      if (t.idx != static_cast<size_t>(-1)) switch_buf(t.idx);
+      return true;
+    }
+  }
+  return false;
+}
+
+void Editor::stash_buf() {
+  if (buf_.path().empty() && !buf_.dirty() && buf_.nlines() <= 1 &&
+      (buf_.nlines() == 0 || buf_.line(0).empty()))
+    return;
+  for (auto& s : bufs_) {
+    if (!buf_.path().empty() && s.buf.path() == buf_.path()) {
+      s.buf = buf_;
+      s.row = row_;
+      s.col = col_;
+      s.top = top_;
+      s.curswant = curswant_;
+      return;
+    }
+  }
+  SavedBuf s;
+  s.buf = buf_;
+  s.row = row_;
+  s.col = col_;
+  s.top = top_;
+  s.curswant = curswant_;
+  bufs_.push_back(std::move(s));
+}
+
+bool Editor::switch_buf(size_t i) {
+  if (i >= bufs_.size()) return false;
+  stash_buf();
+  SavedBuf s = bufs_[i];
+  buf_ = s.buf;
+  row_ = s.row;
+  col_ = s.col;
+  top_ = s.top;
+  curswant_ = s.curswant;
+  wrap_w_ = -1;
+  return true;
+}
+
+void Editor::swap_with_other() {
+  std::swap(buf_, other_.buf);
+  std::swap(row_, other_.row);
+  std::swap(col_, other_.col);
+  std::swap(top_, other_.top);
+  std::swap(curswant_, other_.curswant);
+  wrap_w_ = -1;
+  git_rev_ = static_cast<uint64_t>(-1);
+}
+
+void Editor::toggle_split() {
+  if (split_) {
+    split_ = false;
+    other_live_ = false;
+    pane_ = 0;
+    wrap_w_ = -1;
+    return;
+  }
+  other_.buf = buf_;
+  other_.row = row_;
+  other_.col = col_;
+  other_.top = top_;
+  other_.curswant = curswant_;
+  other_live_ = true;
+  split_ = true;
+  pane_ = 0;
+  wrap_w_ = -1;
+}
+
+bool Editor::close_buf(bool force) {
+  if (!force && buf_.dirty()) {
+    msg_ = "no write since last change (:bd! to close)";
+    return true;
+  }
+  std::string path = buf_.path();
+  for (size_t i = 0; i < bufs_.size(); ++i) {
+    if (!path.empty() && bufs_[i].buf.path() == path) {
+      bufs_.erase(bufs_.begin() + static_cast<std::ptrdiff_t>(i));
+      break;
+    }
+  }
+  if (!bufs_.empty()) {
+    SavedBuf s = std::move(bufs_.back());
+    bufs_.pop_back();
+    buf_ = std::move(s.buf);
+    row_ = s.row;
+    col_ = s.col;
+    top_ = s.top;
+    curswant_ = s.curswant;
+  } else {
+    buf_.new_file("");
+    row_ = col_ = 0;
+    top_ = 0;
+    curswant_ = 0;
+  }
+  wrap_w_ = -1;
+  git_rev_ = static_cast<uint64_t>(-1);
+  undo_.clear();
+  redo_.clear();
+  restore_splash_if_empty();
+  return true;
+}
+
+void Editor::open_outline() {
+  if (tags_.empty() && !tags_.load()) {
+    msg_ = tags_.error().empty() ? "no tags file" : tags_.error();
+    return;
+  }
+  auto hits = tags_.in_file(buf_.path());
+  if (hits.empty()) {
+    msg_ = "no symbols";
+    return;
+  }
+  std::vector<FindHit> fh;
+  for (const auto& t : hits) {
+    FindHit h;
+    h.kind = FindHit::Word;
+    h.path = t.path.empty() ? buf_.path() : t.path;
+    int line = t.line;
+    if (line <= 0) line = line_of_pattern(h.path, t.pattern);
+    h.line = line;
+    h.label = t.name;
+    if (line > 0) h.label += ":" + std::to_string(line);
+    h.col = 0;
+    h.len = static_cast<int>(t.name.size());
+    fh.push_back(std::move(h));
+  }
+  finder_.open_hits(Finder::Mode::Outline, std::move(fh));
+  find_sel_ = 0;
+  find_top_ = 0;
+  mode_ = Mode::Find;
+}
+
+int Editor::repeat() const { return count_ > 0 ? count_ : 1; }
+
+void Editor::word_begin(size_t* r, size_t* c) const {
+  if (buf_.nlines() == 0) {
+    *r = *c = 0;
+    return;
+  }
+  size_t row = *r, col = *c;
+  const std::string& ln = buf_.line(row);
+  if (col > ln.size()) col = ln.size();
+  if (col > 0 && col == ln.size()) col = utf8_prev(ln, col);
+  char32_t cp = 0;
+  if (col < ln.size()) utf8_decode(ln.data() + col, ln.size() - col, &cp);
+  if (is_cjk(cp) || is_cjk_punct(cp)) {
+    *r = row;
+    *c = col;
+    return;
+  }
+  auto is_id = [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; };
+  if (col < ln.size() && is_id(static_cast<unsigned char>(ln[col]))) {
+    while (col > 0 && is_id(static_cast<unsigned char>(ln[col - 1]))) --col;
+  }
+  *r = row;
+  *c = col;
+}
+
+void Editor::word_end(size_t* r, size_t* c, bool inner) const {
+  if (buf_.nlines() == 0) {
+    *r = *c = 0;
+    return;
+  }
+  size_t row = *r, col = *c;
+  const std::string& ln = buf_.line(row);
+  if (col > ln.size()) col = ln.size();
+  char32_t cp = 0;
+  if (col < ln.size()) utf8_decode(ln.data() + col, ln.size() - col, &cp);
+  if (is_cjk(cp) || is_cjk_punct(cp)) {
+    col = utf8_next(ln, col);
+  } else {
+    auto is_id = [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; };
+    if (col < ln.size() && is_id(static_cast<unsigned char>(ln[col]))) {
+      while (col < ln.size() && is_id(static_cast<unsigned char>(ln[col]))) ++col;
+    } else if (col < ln.size()) {
+      col = utf8_next(ln, col);
+    }
+  }
+  if (!inner && col < ln.size() && std::isspace(static_cast<unsigned char>(ln[col]))) {
+    while (col < ln.size() && std::isspace(static_cast<unsigned char>(ln[col]))) ++col;
+  }
+  *r = row;
+  *c = col;
+}
+
+bool Editor::op_word(char op, bool inner) {
+  size_t ar = row_, ac = col_;
+  size_t br = ar, bc = ac;
+  if (inner) word_begin(&ar, &ac);
+  br = ar;
+  bc = ac;
+  word_end(&br, &bc, inner);
+  sel_on_ = true;
+  sel_line_ = false;
+  sel_row_ = ar;
+  sel_col_ = ac;
+  row_ = br;
+  col_ = bc;
+  if (op == 'd' || op == 'c') yank_sel(false, true);
+  else yank_sel(false, false);
+  if (op == 'c') mode_ = Mode::Insert;
+  return true;
+}
+
+struct HelpItem {
+  const char* icon;
+  const char* key;
+  const char* desc;
+};
+
+const HelpItem kHelp[] = {
+    {"", "hjkl", "move"},
+    {"󰁨", "gg G", "top / bottom"},
+    {"", "i a o", "insert"},
+    {"󰕌", "u C-r", "undo / redo"},
+    {"󰆴", "x dw dd", "delete"},
+    {"󰆏", "y c p", "yank / change"},
+    {"󰍉", "/ n N", "search"},
+    {"󰆍", "C-c C-v", "clipboard"},
+    {"󰏪", "Tab", "complete"},
+    {"󰈞", ":w :q", "write / quit"},
+    {"", ":google", "2-space indent"},
+    {"", ":linux", "8-col tabs"},
+    {"", "␣ e", "file tree"},
+    {"󰈞", "␣ p", "find files"},
+    {"󰍉", "␣ f", "words in files"},
+    {"󰍉", "␣ l", "words in buffer"},
+    {"󰓻", "␣ g", "go to def"},
+    {"󰁮", "␣ b", "tag back"},
+    {"󰈙", "␣ o", "outline"},
+    {"", "␣ j", "git diff"},
+    {"󰯌", "␣ v", "vsplit"},
+    {"󰯌", "␣ w", "other pane"},
+    {"", "␣ t", "terminal"},
+    {"󰚩", "␣ k", "agent"},
+    {"󰋖", "␣ h", "this help"},
+    {"󰈔", ":ls", "buffers"},
+    {"󰌑", "Enter", "tree: open"},
+    {"󰓩", "t", "tree: tab"},
+    {"󰯌", "s", "tree: split"},
+    {"󰗮", "h", "tree: hex"},
+    {"󰐕", "a", "tree: add"},
+    {"󰏫", "m", "tree: rename"},
+    {"󰆏", "yr", "tree: yank rel"},
+    {"󰆏", "ya", "tree: yank abs"},
+    {nullptr, nullptr, nullptr},
+};
+
+void Editor::open_help() {
+  help_top_ = 0;
+  mode_ = Mode::Help;
+  space_pending_ = false;
+}
+
+void Editor::draw_help() {
+  if (mode_ != Mode::Help) return;
+  Box b = tree_box(term_.rows(), term_.cols());
+  if (b.w < 24 || b.h < 5) return;
+  draw_box_frame(term_, b, " HELP ", kTheme.accent, kTheme.bg_dark);
+  int n = 0;
+  while (kHelp[n].icon) ++n;
+  int cols = b.w >= 96 ? 3 : (b.w >= 64 ? 2 : 1);
+  int inner_h = b.h - 2;
+  int rows_need = (n + cols - 1) / cols;
+  if (help_top_ > rows_need - inner_h) help_top_ = std::max(0, rows_need - inner_h);
+  if (help_top_ < 0) help_top_ = 0;
+  constexpr int kGap = 2;
+  int col_w = 30;
+  int fit = (b.w - 4 - kGap * (cols - 1)) / cols;
+  if (fit < col_w) col_w = fit;
+  if (col_w < 22) col_w = std::max(18, fit);
+  int grid_w = col_w * cols + kGap * (cols - 1);
+  int grid_h = std::min(inner_h, rows_need);
+  int x0 = b.x + (b.w - grid_w) / 2;
+  int y0 = b.y + 1 + (inner_h - grid_h) / 2;
+  if (x0 < b.x + 1) x0 = b.x + 1;
+  if (y0 < b.y + 1) y0 = b.y + 1;
+  const Rgb bg = kTheme.bg_dark;
+  for (int c = 0; c < cols; ++c) {
+    for (int r = 0; r < grid_h; ++r) {
+      int idx = (help_top_ + r) * cols + c;
+      if (idx >= n) continue;
+      const HelpItem& it = kHelp[idx];
+      int x = x0 + c * (col_w + kGap);
+      int y = y0 + r;
+      clip_put(term_, y, x, 3, it.icon, kTheme.accent, bg, false);
+      clip_put(term_, y, x + 3, 8, it.key, kTheme.accent, bg, false);
+      int dw = col_w - 12;
+      if (dw < 4) dw = 4;
+      clip_put(term_, y, x + 12, dw, it.desc, kTheme.text_secondary, bg, false);
+    }
+  }
+}
+
+bool Editor::handle_help(int k) {
+  if (k == Term::kKeyEsc || k == 'q' || k == 'h') {
+    mode_ = Mode::Normal;
+    restore_splash_if_empty();
+    return true;
+  }
+  if (k == Term::kKeyDown || k == 'j') {
+    ++help_top_;
+    return true;
+  }
+  if (k == Term::kKeyUp || k == 'k') {
+    if (help_top_ > 0) --help_top_;
+    return true;
+  }
+  if (k == Term::kKeyMouse) {
+    Term::Mouse m;
+    if (term_.last_mouse(&m) && (m.button == 64 || m.button == 65)) {
+      if (m.button == 64) {
+        if (help_top_ > 0) --help_top_;
+      } else {
+        ++help_top_;
+      }
+    }
+    return true;
+  }
+  return true;
+}
+
+void Editor::open_bufs() {
+  stash_buf();
+  std::vector<FindHit> hits;
+  for (const auto& s : bufs_) {
+    FindHit h;
+    h.kind = FindHit::File;
+    h.path = s.buf.path();
+    std::string name = h.path;
+    auto sl = name.find_last_of('/');
+    if (sl != std::string::npos) name = name.substr(sl + 1);
+    if (name.empty()) name = "[no name]";
+    if (s.buf.dirty()) name += " +";
+    h.label = name;
+    h.line = static_cast<int>(s.row) + 1;
+    h.col = static_cast<int>(s.col);
+    hits.push_back(std::move(h));
+  }
+  if (hits.empty()) {
+    msg_ = "no buffers";
+    return;
+  }
+  finder_.open_hits(Finder::Mode::Bufs, std::move(hits));
+  find_sel_ = 0;
+  find_top_ = 0;
+  mode_ = Mode::Find;
+}
 
 bool Editor::open(const std::string& path) {
   std::string p = path;
   if (p.empty()) {
+    stash_buf();
     buf_.new_file("");
+    row_ = col_ = 0;
+    curswant_ = 0;
+    top_ = 0;
+    wrap_w_ = -1;
     return true;
   }
+  if (is_compressed(p)) {
+    msg_ = "compressed, not opened";
+    return false;
+  }
+  for (size_t i = 0; i < bufs_.size(); ++i) {
+    if (bufs_[i].buf.path() == p) return switch_buf(i);
+  }
+  stash_buf();
   if (!buf_.load(p)) {
+    struct stat st {};
+    if (stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+      msg_ = "cannot open";
+      return false;
+    }
     buf_.new_file(p);
     msg_ = "cannot open";
   }
   row_ = col_ = 0;
   curswant_ = 0;
+  top_ = 0;
+  wrap_w_ = -1;
   debug_log("open %s ft=%s lines=%zu", buf_.path().c_str(), buf_.filetype().c_str(),
             buf_.nlines());
   return true;
@@ -268,8 +826,18 @@ int Editor::run() {
     if (k == 0) continue;
     if (splash_) {
       if (k == Term::kKeyMouse) continue;
+      // Space is the leader: stay on splash, then e/f/p open the popup.
+      if (k == ' ') {
+        space_pending_ = true;
+        continue;
+      }
+      if (k == ':' && !space_pending_) {
+        mode_ = Mode::Command;
+        cmd_.clear();
+        continue;
+      }
       splash_ = false;
-      continue;
+      if (!space_pending_) continue;
     }
     bool keep = true;
     switch (mode_) {
@@ -300,6 +868,15 @@ int Editor::run() {
       case Mode::Subst:
         keep = handle_subst(k);
         break;
+      case Mode::Diff:
+        keep = handle_diff(k);
+        break;
+      case Mode::Search:
+        keep = handle_command(k);
+        break;
+      case Mode::Help:
+        keep = handle_help(k);
+        break;
     }
     if (!keep) break;
     clamp_cursor();
@@ -311,6 +888,7 @@ int Editor::run() {
 void Editor::clamp_cursor() {
   if (buf_.nlines() == 0) {
     row_ = col_ = 0;
+    top_ = 0;
     return;
   }
   if (row_ >= buf_.nlines()) row_ = buf_.nlines() - 1;
@@ -320,18 +898,13 @@ void Editor::clamp_cursor() {
     col_ = utf8_prev(ln, col_);
   }
 
-  int inner_h = term_.rows() - 2 * kPadV - kFooter;
+  int inner_h = text_inner_h();
   if (inner_h < 1) inner_h = 1;
-  if (static_cast<int>(row_) < top_) top_ = static_cast<int>(row_);
-  if (static_cast<int>(row_) >= top_ + inner_h) top_ = static_cast<int>(row_) - inner_h + 1;
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  if (vis < top_) top_ = vis;
+  if (vis >= top_ + inner_h) top_ = vis - inner_h + 1;
   if (top_ < 0) top_ = 0;
-
-  int cx = display_width(ln, col_);
-  int inner_w = text_width();
-  if (inner_w < 1) inner_w = 1;
-  if (cx < left_) left_ = cx;
-  if (cx >= left_ + inner_w) left_ = cx - inner_w + 1;
-  if (left_ < 0) left_ = 0;
 }
 
 void Editor::draw() {
@@ -339,20 +912,59 @@ void Editor::draw() {
   const int rows = term_.rows();
   const int cols = term_.cols();
   for (int y = 0; y < rows; ++y) term_.fill_row(y, 0, cols, kTheme.bg_base);
-  if (splash_) {
+  if (splash_ && mode_ != Mode::Command) {
     draw_splash();
     term_.present();
     return;
   }
-  draw_buffer();
+  if (splash_) {
+    draw_splash();
+  } else if (split_) {
+    int save_pane = pane_;
+    pane_ = 0;
+    wrap_w_ = -1;
+    if (save_pane == 0)
+      draw_buffer();
+    else if (other_live_) {
+      swap_with_other();
+      draw_buffer();
+      swap_with_other();
+    }
+    pane_ = 1;
+    wrap_w_ = -1;
+    if (save_pane == 1)
+      draw_buffer();
+    else if (other_live_) {
+      swap_with_other();
+      draw_buffer();
+      swap_with_other();
+    }
+    pane_ = save_pane;
+    wrap_w_ = -1;
+    int mid = term_.cols() / 2;
+    for (int y = text_top(); y < term_.rows() - kPadV - kFooter; ++y)
+      term_.put(y, mid, U'│', kTheme.gray_dim, kTheme.bg_base);
+  } else {
+    draw_buffer();
+  }
+  if (!splash_) {
+    draw_tabs();
+    draw_pomo();
+  }
   draw_footer();
+  if (mode_ == Mode::Command || mode_ == Mode::Tree || mode_ == Mode::Find ||
+      mode_ == Mode::Shell || mode_ == Mode::Agent || mode_ == Mode::Subst ||
+      mode_ == Mode::Diff || mode_ == Mode::Search || mode_ == Mode::Help) {
+    term_.dim();
+  }
   draw_tree_popup();
-  if (mode_ == Mode::TreeInput) draw_command_popup();
   draw_yank_toast();
   draw_find_popup();
   draw_shell_popup();
   draw_agent();
   draw_subst();
+  draw_diff();
+  draw_help();
   draw_command_popup();
   place_cursor();
   term_.present();
@@ -381,7 +993,7 @@ void Editor::draw_splash() {
   int sw = display_width(sub, std::strlen(sub));
   clip_put(term_, y0 + 4, std::max(0, (cols - sw) / 2), cols, sub, kTheme.text_secondary,
            kTheme.bg_base, false);
-  const char* hint = "any key";
+  const char* hint = "press any key";
   int hw = display_width(hint, std::strlen(hint));
   clip_put(term_, rows - 2, std::max(0, (cols - hw) / 2), cols, hint, kTheme.gray_dim, kTheme.bg_base,
            false);
@@ -395,16 +1007,29 @@ int Editor::gutter_width() const {
     n /= 10;
     ++digits;
   }
-  int w = digits + 1;  // number + space
-  if (w < 3) w = 3;
+  int w = digits + 2;  // git bar + number + space
+  if (w < 4) w = 4;
   return w;
 }
 
-int Editor::text_x0() const { return kPadH + gutter_width(); }
+int Editor::pane_x0() const {
+  if (!split_ || pane_ == 0) return kPadH;
+  return term_.cols() / 2 + 1;
+}
+
+int Editor::pane_cols() const {
+  if (!split_) return term_.cols() - 2 * kPadH;
+  int mid = term_.cols() / 2;
+  if (pane_ == 0) return mid - kPadH - 1;
+  int x = mid + 1;
+  return term_.cols() - kPadH - x;
+}
+
+int Editor::text_x0() const { return pane_x0() + gutter_width(); }
 
 int Editor::text_width() const {
-  int w = term_.cols() - text_x0() - kPadH;
-  if (mode_ == Mode::Agent) {
+  int w = pane_cols() - gutter_width();
+  if (!split_ && mode_ == Mode::Agent) {
     int aw = term_.cols() * 2 / 5;
     if (aw < 24) aw = 24;
     w = term_.cols() - text_x0() - aw - kPadH - 1;
@@ -412,50 +1037,427 @@ int Editor::text_width() const {
   return w < 1 ? 1 : w;
 }
 
+int Editor::disp_col(const std::string& s, size_t byte_i) const {
+  return display_width(s, byte_i, indent_w_);
+}
+
+size_t Editor::byte_col(const std::string& s, int width) const {
+  return byte_at_width(s, width, indent_w_);
+}
+
+int Editor::cell_w(char32_t cp, int col) const {
+  if (cp == '\t' && indent_w_ > 0) return indent_w_ - (col % indent_w_);
+  return rune_width(cp);
+}
+
+int Editor::wrap_hang(const std::string& ln) const {
+  int hang = line_indent(ln);
+  if (buf_.filetype() != "markdown") return hang;
+  size_t i = 0;
+  while (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
+  while (i < ln.size() && ln[i] == '>') {
+    ++i;
+    if (i < ln.size() && ln[i] == ' ') ++i;
+  }
+  if (i + 2 < ln.size() && ln[i] == '`' && ln[i + 1] == '`' && ln[i + 2] == '`') return 0;
+  if (i < ln.size() && ln[i] == '#') {
+    while (i < ln.size() && ln[i] == '#') ++i;
+    if (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
+    return disp_col(ln, i);
+  }
+  if (i < ln.size() && (ln[i] == '-' || ln[i] == '*' || ln[i] == '+') && i + 1 < ln.size() &&
+      (ln[i + 1] == ' ' || ln[i + 1] == '\t')) {
+    i += 2;
+    if (i + 2 < ln.size() && ln[i] == '[' && ln[i + 2] == ']') i += 4;
+    return disp_col(ln, i);
+  }
+  if (i < ln.size() && std::isdigit(static_cast<unsigned char>(ln[i]))) {
+    size_t j = i;
+    while (j < ln.size() && std::isdigit(static_cast<unsigned char>(ln[j]))) ++j;
+    if (j < ln.size() && (ln[j] == '.' || ln[j] == ')') && j + 1 < ln.size() &&
+        (ln[j + 1] == ' ' || ln[j + 1] == '\t')) {
+      return disp_col(ln, j + 2);
+    }
+  }
+  if (i < ln.size() && ln[i] == '|') return disp_col(ln, i + 1);
+  return disp_col(ln, i);
+}
+
+std::vector<Editor::WrapSeg> Editor::wrap_line(size_t row, int width) const {
+  std::vector<WrapSeg> segs;
+  if (row >= buf_.nlines() || width < 1) return segs;
+  const std::string& ln = buf_.line(row);
+  int hang = wrap_hang(ln);
+  if (buf_.filetype() == "markdown" && !ln.empty() && buf_.syn_at(row, 0) == Syn::Code) hang = 0;
+  if (hang > width / 2) hang = width / 2;
+  if (hang < 0) hang = 0;
+  if (ln.empty()) {
+    segs.push_back({row, 0, 0, 0, true});
+    return segs;
+  }
+  size_t i = 0;
+  bool first = true;
+  while (i < ln.size()) {
+    int colw = first ? 0 : hang;
+    int avail = width - colw;
+    if (avail < 1) avail = 1;
+    size_t start = i;
+    size_t last_brk = i;
+    int w = 0;
+    int brk_w = 0;
+    while (i < ln.size()) {
+      char32_t cp;
+      size_t n = utf8_decode(ln.data() + i, ln.size() - i, &cp);
+      if (!n) break;
+      int rw = cell_w(cp, w);
+      if (rw <= 0) {
+        i += n;
+        continue;
+      }
+      if (w + rw > avail && i > start) break;
+      w += rw;
+      i += n;
+      bool brk = cp == U' ' || cp == U'\t';
+      if (!brk && buf_.syn_at(row, start) != Syn::Code) {
+        if (is_cjk_punct(cp) || is_cjk(cp)) brk = true;
+      }
+      if (brk) {
+        last_brk = i;
+        brk_w = w;
+      }
+    }
+    if (last_brk > start && i < ln.size() && last_brk < i) {
+      i = last_brk;
+      w = brk_w;
+    }
+    if (i == start) {
+      char32_t cp;
+      size_t n = utf8_decode(ln.data() + i, ln.size() - i, &cp);
+      if (!n) break;
+      i += n;
+    }
+    segs.push_back({row, start, i, first ? 0 : hang, first});
+    first = false;
+  }
+  if (segs.empty()) segs.push_back({row, 0, 0, 0, true});
+  return segs;
+}
+
+void Editor::wrap_refresh() const {
+  int width = text_width();
+  if (width < 1) width = 1;
+  if (wrap_w_ == width && wrap_indent_ == indent_w_ && wrap_rev_ == buf_.rev() &&
+      wrap_off_.size() == buf_.nlines() + 1)
+    return;
+  wrap_w_ = width;
+  wrap_indent_ = indent_w_;
+  wrap_rev_ = buf_.rev();
+  size_t n = buf_.nlines();
+  wrap_ns_.assign(n, 1);
+  wrap_off_.assign(n + 1, 0);
+  int acc = 0;
+  for (size_t r = 0; r < n; ++r) {
+    auto segs = wrap_line(r, width);
+    int ns = segs.empty() ? 1 : static_cast<int>(segs.size());
+    wrap_ns_[r] = ns;
+    wrap_off_[r] = acc;
+    acc += ns;
+  }
+  wrap_off_[n] = acc;
+}
+
+void Editor::vis_at(size_t row, size_t col, int* vis, int* xoff) const {
+  int width = text_width();
+  if (width < 1) width = 1;
+  wrap_refresh();
+  int v = 0;
+  size_t n = buf_.nlines();
+  if (n == 0) {
+    if (vis) *vis = 0;
+    if (xoff) *xoff = 0;
+    return;
+  }
+  if (row >= n) row = n - 1;
+  v = wrap_off_[row];
+  auto segs = wrap_line(row, width);
+  if (segs.empty()) {
+    if (vis) *vis = v;
+    if (xoff) *xoff = 0;
+    return;
+  }
+  size_t si = 0;
+  for (size_t i = 0; i < segs.size(); ++i) {
+    if (col >= segs[i].b0 && (col < segs[i].b1 || i + 1 == segs.size())) si = i;
+  }
+  const WrapSeg& s = segs[si];
+  const std::string& ln = buf_.line(row);
+  int local = 0;
+  size_t bi = s.b0;
+  while (bi < col && bi < s.b1 && bi < ln.size()) {
+    char32_t cp;
+    size_t nch = utf8_decode(ln.data() + bi, ln.size() - bi, &cp);
+    if (!nch) break;
+    local += cell_w(cp, local);
+    bi += nch;
+  }
+  if (vis) *vis = v + static_cast<int>(si);
+  if (xoff) *xoff = s.indent + local;
+}
+
+void Editor::pos_from_vis(int vis, int xoff, size_t* row, size_t* col) const {
+  int width = text_width();
+  if (width < 1) width = 1;
+  if (vis < 0) vis = 0;
+  wrap_refresh();
+  size_t n = buf_.nlines();
+  if (n == 0) {
+    if (row) *row = 0;
+    if (col) *col = 0;
+    return;
+  }
+  for (size_t r = 0; r < n; ++r) {
+    int ns = wrap_ns_[r];
+    int v = wrap_off_[r];
+    if (vis < v + ns) {
+      auto segs = wrap_line(r, width);
+      if (segs.empty()) segs.push_back({r, 0, 0, 0, true});
+      size_t si = static_cast<size_t>(vis - v);
+      if (si >= segs.size()) si = segs.size() - 1;
+      const WrapSeg& s = segs[si];
+      int want = xoff - s.indent;
+      if (want < 0) want = 0;
+      const std::string& ln = buf_.line(r);
+      int w = 0;
+      size_t bi = s.b0;
+      while (bi < s.b1 && bi < ln.size()) {
+        char32_t cp;
+        size_t nch = utf8_decode(ln.data() + bi, ln.size() - bi, &cp);
+        if (!nch) break;
+        int rw = cell_w(cp, w);
+        if (w + rw > want) break;
+        w += rw;
+        bi += nch;
+      }
+      if (row) *row = r;
+      if (col) *col = bi;
+      return;
+    }
+  }
+  if (row) *row = n - 1;
+  if (col) *col = buf_.line(n - 1).size();
+}
+
+int Editor::vis_count() const {
+  wrap_refresh();
+  return wrap_off_.empty() ? 0 : wrap_off_.back();
+}
+
+int Editor::vis_top_of(size_t row) const {
+  wrap_refresh();
+  size_t n = buf_.nlines();
+  if (row > n) row = n;
+  if (row >= wrap_off_.size()) return wrap_off_.empty() ? 0 : wrap_off_.back();
+  return wrap_off_[row];
+}
+
+int Editor::line_indent(const std::string& s) const {
+  if (indent_w_ <= 0) return 0;
+  int w = 0;
+  size_t i = 0;
+  while (i < s.size()) {
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (c == ' ') {
+      ++w;
+      ++i;
+      continue;
+    }
+    if (c == '\t') {
+      int ts = indent_w_ > 0 ? indent_w_ : 8;
+      w += ts - (w % ts);
+      ++i;
+      continue;
+    }
+    break;
+  }
+  return w;
+}
+
+void Editor::set_indent(int w) {
+  if (w != 2 && w != 8) return;
+  indent_w_ = w;
+  set_curswant();
+  msg_ = w == 2 ? "google indent" : "linux indent";
+}
+
+std::string indent_lead(const std::string& s) {
+  size_t i = 0;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  return s.substr(0, i);
+}
+
+void Editor::insert_indent_unit() {
+  if (indent_w_ == 8) {
+    buf_.insert(row_, col_, U'\t');
+    col_ += 1;
+  } else {
+    int n = indent_w_ > 0 ? indent_w_ : 2;
+    buf_.insert_str(row_, col_, std::string(static_cast<size_t>(n), ' '));
+    col_ += static_cast<size_t>(n);
+  }
+  set_curswant();
+}
+
+void Editor::apply_auto_indent(const std::string& lead) {
+  if (lead.empty()) return;
+  buf_.insert_str(row_, 0, lead);
+  col_ = lead.size();
+  set_curswant();
+}
+
+bool Editor::outdent_backspace() {
+  if (indent_w_ <= 0 || col_ == 0) return false;
+  const std::string& ln = buf_.line(row_);
+  if (col_ > ln.size()) return false;
+  for (size_t i = 0; i < col_; ++i) {
+    if (ln[i] != ' ' && ln[i] != '\t') return false;
+  }
+  if (ln[col_ - 1] == '\t') {
+    buf_.backspace(&row_, &col_);
+    set_curswant();
+    return true;
+  }
+  int w = disp_col(ln, col_);
+  int dest = ((w - 1) / indent_w_) * indent_w_;
+  if (dest < 0) dest = 0;
+  while (col_ > 0 && disp_col(buf_.line(row_), col_) > dest) buf_.backspace(&row_, &col_);
+  set_curswant();
+  return true;
+}
+
+int Editor::active_indent() const {
+  if (indent_w_ <= 0 || buf_.nlines() == 0) return 0;
+  int cur = line_indent(buf_.line(row_));
+  if (cur > 0) return cur;
+  for (size_t r = row_; r + 1 < buf_.nlines(); ++r) {
+    int w = line_indent(buf_.line(r + 1));
+    if (w > 0) return w;
+    if (!buf_.line(r + 1).empty()) break;
+  }
+  return 0;
+}
+
 void Editor::draw_buffer() {
-  const int rows = term_.rows();
-  int inner_h = rows - 2 * kPadV - kFooter;
+  int inner_h = text_inner_h();
   int gw = gutter_width();
   int x0 = text_x0();
   int inner_w = text_width();
   if (inner_h < 1 || inner_w < 1) return;
-  int y0 = kPadV;
-  for (int i = 0; i < inner_h; ++i) {
-    size_t r = static_cast<size_t>(top_ + i);
-    int y = y0 + i;
-    term_.fill_row(y, kPadH, gw, kTheme.bg_base);
-    term_.fill_row(y, x0, inner_w, kTheme.bg_base);
-    if (r >= buf_.nlines()) continue;
-    char num[16];
-    std::snprintf(num, sizeof(num), "%*zu", gw - 1, r + 1);
-    Rgb nfg = (r == row_) ? kTheme.text_secondary : kTheme.gray_dim;
-    term_.put_str(y, kPadH, num, nfg, kTheme.bg_base);
-    const std::string& ln = buf_.line(r);
-    size_t bi = byte_at_width(ln, left_);
-    int cx = 0;
-    while (cx < inner_w) {
-      char32_t cp = U' ';
-      size_t n = 1;
-      bool past = bi >= ln.size();
-      if (!past) {
-        n = utf8_decode(ln.data() + bi, ln.size() - bi, &cp);
-        if (!n) break;
-      }
-      int rw = past ? 1 : rune_width(cp);
-      if (rw <= 0) {
-        bi += n;
-        continue;
-      }
-      if (cx + rw > inner_w) break;
-      bool hi = !past && sel_covers(r, bi);
-      Rgb bg = hi ? kTheme.bg_light : kTheme.bg_base;
-      Rgb fg = past ? kTheme.text_primary : syn_color(buf_.syn_at(r, bi));
-      term_.put(y, x0 + cx, past ? U' ' : cp, fg, bg);
-      if (rw == 2) term_.put(y, x0 + cx + 1, 0, fg, bg);
-      cx += rw;
-      if (past) break;
-      bi += n;
+  int y0 = text_top();
+  int active = active_indent();
+  size_t r = 0;
+  int skip = top_;
+  while (skip > 0 && r < buf_.nlines()) {
+    auto segs = wrap_line(r, inner_w);
+    int ns = segs.empty() ? 1 : static_cast<int>(segs.size());
+    if (skip >= ns) {
+      skip -= ns;
+      ++r;
+      continue;
     }
+    break;
+  }
+  int drawn = 0;
+  while (drawn < inner_h) {
+    int y = y0 + drawn;
+    int gx = pane_x0();
+    term_.fill_row(y, gx, gw, kTheme.bg_base);
+    term_.fill_row(y, x0, inner_w, kTheme.bg_base);
+    if (r >= buf_.nlines()) {
+      ++drawn;
+      continue;
+    }
+    auto segs = wrap_line(r, inner_w);
+    if (segs.empty()) segs.push_back({r, 0, 0, 0, true});
+    int si = skip;
+    skip = 0;
+    for (; si < static_cast<int>(segs.size()) && drawn < inner_h; ++si, ++drawn) {
+      y = y0 + drawn;
+      Rgb line_bg = (r == row_) ? kTheme.bg_raised : kTheme.bg_base;
+      int gx = pane_x0();
+      term_.fill_row(y, gx, gw, line_bg);
+      term_.fill_row(y, x0, inner_w, line_bg);
+      const WrapSeg& s = segs[static_cast<size_t>(si)];
+      Rgb gutter_bg = line_bg;
+      if (s.first) {
+        char mark = git_mark(r);
+        Rgb bar_fg = gutter_bg;
+        if (mark == '+') bar_fg = kTheme.success;
+        else if (mark == '~')
+          bar_fg = {210, 160, 70};
+        else if (mark == '-')
+          bar_fg = kTheme.error;
+        char num[24];
+        std::snprintf(num, sizeof(num), "%zu", r + 1);
+        int pad = (gw - 2) - static_cast<int>(std::strlen(num));
+        if (pad < 0) pad = 0;
+        Rgb nfg = (r == row_) ? kTheme.text_secondary : kTheme.gray_dim;
+        term_.put(y, gx, mark == ' ' ? U' ' : U'▎', bar_fg, gutter_bg);
+        term_.put_str(y, gx + 1 + pad, num, nfg, gutter_bg);
+      } else if (git_mark(r) != ' ') {
+        char mark = git_mark(r);
+        Rgb bar_fg = kTheme.success;
+        if (mark == '~') bar_fg = {210, 160, 70};
+        else if (mark == '-')
+          bar_fg = kTheme.error;
+        term_.put(y, gx, U'▎', bar_fg, gutter_bg);
+      }
+      const std::string& ln = buf_.line(r);
+      int ind = line_indent(ln);
+      int abs_x = 0;
+      size_t pre = 0;
+      while (pre < s.b0 && pre < ln.size()) {
+        char32_t cp;
+        size_t n = utf8_decode(ln.data() + pre, ln.size() - pre, &cp);
+        if (!n) break;
+        abs_x += cell_w(cp, abs_x);
+        pre += n;
+      }
+      int cx = s.indent;
+      size_t bi = s.b0;
+      while (cx < inner_w && bi < s.b1 && bi < ln.size()) {
+        char32_t cp;
+        size_t n = utf8_decode(ln.data() + bi, ln.size() - bi, &cp);
+        if (!n) break;
+        int rw = cell_w(cp, abs_x);
+        if (rw <= 0) {
+          bi += n;
+          continue;
+        }
+        if (cx + rw > inner_w) break;
+        bool hi = sel_covers(r, bi);
+        bool word = !hi && hl_len_ > 0 && r == hl_row_ && bi >= hl_col_ && bi < hl_col_ + hl_len_;
+        Rgb bg = hi ? kTheme.bg_light : word ? match_bg()
+                                            : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
+        Rgb fg = syn_color(buf_.syn_at(r, bi));
+        char32_t draw = cp == '\t' ? U' ' : cp;
+        bool ws = cp == ' ' || cp == '\t';
+        for (int k = 0; k < rw && cx + k < inner_w; ++k) {
+          int col = abs_x + k;
+          char32_t ch = k == 0 ? draw : 0;
+          Rgb cell_fg = fg;
+          if (ws && indent_w_ > 0 && col < ind && col % indent_w_ == 0) {
+            ch = U'│';
+            cell_fg = (active > 0 && col + indent_w_ == active) ? kTheme.text_secondary
+                                                                : kTheme.gray_dim;
+          }
+          term_.put(y, x0 + cx + k, ch, cell_fg, bg);
+        }
+        cx += rw;
+        abs_x += rw;
+        bi += n;
+      }
+    }
+    ++r;
   }
 }
 
@@ -465,25 +1467,50 @@ void Editor::draw_footer() {
   if (y < 0) return;
   term_.fill_row(y, 0, cols, kTheme.bg_dark);
 
-  const char* m = "NORMAL";
-  if (mode_ == Mode::Insert) m = "INSERT";
-  else if (mode_ == Mode::Find)
-    m = finder_.mode() == Finder::Mode::Files ? "FILES" : "WORDS";
+  const char* m = "";  // normal
+  if (mode_ == Mode::Insert) m = "";
+  else if (mode_ == Mode::Command)
+    m = "";
+  else if (mode_ == Mode::TreeInput)
+    m = "";
+  else if (mode_ == Mode::Find) {
+    if (finder_.mode() == Finder::Mode::Files) m = "󰈞";
+    else if (finder_.mode() == Finder::Mode::Tags)
+      m = "󰓻";
+    else if (finder_.mode() == Finder::Mode::Bufs)
+      m = "󰈔";
+    else if (finder_.mode() == Finder::Mode::Outline)
+      m = "󰈙";
+    else if (finder_.mode() == Finder::Mode::Complete)
+      m = "󰏪";
+    else
+      m = "󰍉";
+  } else if (mode_ == Mode::Tree)
+    m = "";
   else if (mode_ == Mode::Shell)
-    m = "TERM";
+    m = "";
   else if (mode_ == Mode::Agent)
-    m = "AGENT";
+    m = "󰚩";
+  else if (mode_ == Mode::Diff)
+    m = "";
+  else if (mode_ == Mode::Search)
+    m = "󰍉";
+  else if (mode_ == Mode::Subst)
+    m = "󰛔";
+  else if (mode_ == Mode::Help)
+    m = "󰋖";
+  const char* dirty = buf_.dirty() ? " " : "";
+  const char* ft = "";
+  if (!buf_.path().empty()) ft = file_icon(buf_.path(), false, false);
   char left[512];
   int line1 = static_cast<int>(row_) + 1;
-  int col1 = display_width(buf_.line(row_), col_) + 1;
-  if (!buf_.path().empty() && !buf_.filetype().empty()) {
-    std::snprintf(left, sizeof(left), " %s%s  %s  [%s]  %d:%d", m, buf_.dirty() ? " +" : "",
-                  buf_.path().c_str(), buf_.filetype().c_str(), line1, col1);
-  } else if (!buf_.path().empty()) {
-    std::snprintf(left, sizeof(left), " %s%s  %s  %d:%d", m, buf_.dirty() ? " +" : "",
-                  buf_.path().c_str(), line1, col1);
+  int col1 = disp_col(buf_.line(row_), col_) + 1;
+  if (!buf_.path().empty()) {
+    auto sl = buf_.path().find_last_of('/');
+    const char* base = sl == std::string::npos ? buf_.path().c_str() : buf_.path().c_str() + sl + 1;
+    std::snprintf(left, sizeof(left), " %s%s  %s  %s  %d:%d", m, dirty, base, ft, line1, col1);
   } else {
-    std::snprintf(left, sizeof(left), " %s%s  %d:%d", m, buf_.dirty() ? " +" : "", line1, col1);
+    std::snprintf(left, sizeof(left), " %s%s  %d:%d", m, dirty, line1, col1);
   }
 
   std::string right;
@@ -495,7 +1522,20 @@ void Editor::draw_footer() {
     localtime_r(&now, &tm);
     char clk[16];
     std::strftime(clk, sizeof(clk), "%H:%M:%S", &tm);
-    right = std::string(" ") + clk + " ";
+    char rss[32] = "";
+    FILE* f = std::fopen("/proc/self/status", "r");
+    if (f) {
+      char line[128];
+      while (std::fgets(line, sizeof(line), f)) {
+        if (std::strncmp(line, "VmRSS:", 6) != 0) continue;
+        unsigned long kb = 0;
+        if (std::sscanf(line + 6, "%lu", &kb) == 1)
+          std::snprintf(rss, sizeof(rss), "  󰍛 %.2f KiB", static_cast<double>(kb));
+        break;
+      }
+      std::fclose(f);
+    }
+    right = std::string(" ") + clk + rss + " ";
   }
   term_.put_str(y, kPadH, left, kTheme.text_secondary, kTheme.bg_dark);
   int rw = display_width(right, right.size());
@@ -503,28 +1543,11 @@ void Editor::draw_footer() {
   if (rx < kPadH) rx = kPadH;
   term_.put_str(y, rx, right, kTheme.text_secondary, kTheme.bg_dark);
 
-  int by = y + 1;
-  if (by >= term_.rows()) return;
-  term_.fill_row(by, 0, cols, kTheme.bg_dark);
-  timespec ts {};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  int phase = static_cast<int>((ts.tv_sec * 1000 + ts.tv_nsec / 1000000) / 40);
-  constexpr int kWave = 16;
-  int x0 = kPadH;
-  int x1 = cols - kPadH;
-  if (x1 <= x0) return;
-  for (int x = x0; x < x1; ++x) {
-    int d = (x - phase) % kWave;
-    if (d < 0) d += kWave;
-    Rgb c = kTheme.gray_dim;
-    if (d == 0) c = kTheme.accent;
-    else if (d == 1 || d == kWave - 1) c = kTheme.text_secondary;
-    term_.put(by, x, U'─', c, kTheme.bg_dark);
-  }
+  draw_run_bar(term_, y + 1);
 }
 
 void Editor::draw_command_popup() {
-  if (mode_ != Mode::Command && mode_ != Mode::TreeInput) return;
+  if (mode_ != Mode::Command && mode_ != Mode::Search) return;
   Box b = command_box(term_.rows(), term_.cols());
   if (b.w < 4 || b.y + 2 >= term_.rows()) return;
 
@@ -542,12 +1565,14 @@ void Editor::draw_command_popup() {
   term_.put(b.y + 1, b.x, U'│', border, bg);
   term_.put(b.y + 1, b.x + b.w - 1, U'│', border, bg);
 
-  std::string inner_s = std::string(kCmdPrefix);
-  if (mode_ == Mode::TreeInput) {
-    inner_s += tree_rename_ ? "rename  " : "add  ";
-    inner_s += tree_input_;
-  } else {
+  std::string inner_s;
+  if (name_pending_) {
+    inner_s = " Plz name the file (enter) > ";
     inner_s += cmd_;
+  } else if (mode_ == Mode::Search) {
+    inner_s = std::string(kCmdPrefix) + cmd_;
+  } else {
+    inner_s = std::string(kCmdPrefix) + cmd_;
   }
   int dw = display_width(inner_s, inner_s.size());
   if (dw > inner) {
@@ -563,7 +1588,7 @@ void Editor::draw_command_popup() {
 }
 
 void Editor::draw_tree_popup() {
-  if (mode_ != Mode::Tree) return;
+  if (mode_ != Mode::Tree && mode_ != Mode::TreeInput) return;
   Box b = tree_box(term_.rows(), term_.cols());
   if (b.w < 6 || b.h < 4) return;
 
@@ -580,7 +1605,7 @@ void Editor::draw_tree_popup() {
   std::string root = tree_.root();
   auto sl = root.find_last_of('/');
   std::string leaf = sl == std::string::npos ? root : root.substr(sl + 1);
-  std::string title = " FILESYSTEM  " + leaf + " ";
+  std::string title = " FILESYSTEM " + leaf + " ";
   clip_put(term_, b.y, tx, inner_w, title, kTheme.accent, bg, false);
   clip_put(term_, b.y + 1, tx, inner_w, root, kTheme.gray_dim, bg, false);
 
@@ -591,42 +1616,87 @@ void Editor::draw_tree_popup() {
 
   auto icon_for = [](const TreeNode* n) { return file_icon(n->path, n->is_dir, n->expanded); };
 
-  for (int i = 0; i < inner_h; ++i) {
-    size_t idx = static_cast<size_t>(tree_top_ + i);
-    int y = b.y + 2 + i;
-    bool sel = idx == tree_sel_ && idx < tree_.size();
-    Rgb row_bg = sel ? kTheme.bg_light : bg;
-    if (sel) term_.fill_row(y, tx, inner_w, row_bg);
-    if (idx >= tree_.size()) continue;
-    const TreeRow& r = tree_.row(idx);
+  auto guides = [](const TreeRow& r) {
     std::string line;
     for (int d = 0; d < r.depth; ++d) {
       bool last_here = (r.last_mask & (1u << d)) != 0;
       if (d + 1 == r.depth) line += last_here ? "└ " : "│ ";
       else line += last_here ? "  " : "│ ";
     }
-    line += icon_for(r.node);
-    line += " ";
-    line += r.node->name;
-    bool current = !buf_.path().empty() && buf_.path() == r.node->path;
-    if (current) line += "  ●";
+    return line;
+  };
+  auto put_row = [&](int y, const std::string& prefix, const std::string& node, Rgb fg, bool chip) {
+    std::string full = prefix + node;
     if (tree_left_ > 0) {
-      size_t skip = byte_at_width(line, tree_left_);
-      line = line.substr(skip);
+      size_t skip = byte_at_width(full, tree_left_);
+      full = full.substr(skip);
+      clip_put(term_, y, tx, inner_w, full, fg, bg, false);
+      return;
+    }
+    if (!chip) {
+      clip_put(term_, y, tx, inner_w, full, fg, bg, false);
+      return;
+    }
+    int pw = display_width(prefix, prefix.size());
+    if (pw > inner_w) pw = inner_w;
+    if (pw > 0) clip_put(term_, y, tx, pw, prefix, kTheme.gray_dim, bg, false);
+    int nw = inner_w - pw;
+    if (nw > 0) draw_sel_chip(term_, y, tx + pw, nw, node, fg, bg);
+  };
+  int extra = (mode_ == Mode::TreeInput && !tree_rename_) ? 1 : 0;
+  for (int i = 0; i < inner_h; ++i) {
+    int vis = tree_top_ + i;
+    int y = b.y + 2 + i;
+    size_t idx = static_cast<size_t>(vis);
+    bool add_row = false;
+    if (extra) {
+      int add_at = static_cast<int>(tree_sel_) + 1;
+      if (vis == add_at) add_row = true;
+      else if (vis > add_at) idx = static_cast<size_t>(vis - 1);
+    }
+    if (add_row) {
+      if (tree_sel_ >= tree_.size()) continue;
+      const TreeRow& r = tree_.row(tree_sel_);
+      int depth = r.depth + (r.node->is_dir ? 1 : 0);
+      std::string prefix;
+      for (int d = 0; d < depth; ++d) prefix += (d + 1 == depth) ? "└ " : "│ ";
+      std::string node = std::string("󰈙 ") + tree_input_ + "▏";
+      put_row(y, prefix, node, kTheme.text_primary, true);
+      continue;
+    }
+    if (idx >= tree_.size()) continue;
+    const TreeRow& r = tree_.row(idx);
+    bool renaming = mode_ == Mode::TreeInput && tree_rename_ && idx == tree_sel_;
+    bool sel = idx == tree_sel_ && extra == 0;
+    std::string prefix = guides(r);
+    std::string node = std::string(icon_for(r.node)) + " ";
+    if (renaming) {
+      node += tree_input_;
+      node += "▏";
+    } else {
+      node += r.node->name;
+      if (!buf_.path().empty() && buf_.path() == r.node->path) node += "  ●";
     }
     bool hidden = !r.node->name.empty() && r.node->name[0] == '.';
-    Rgb name_fg = sel ? kTheme.text_primary : hidden ? kTheme.gray_dim
-                  : r.node->is_dir                   ? kTheme.accent
-                                                     : kTheme.text_secondary;
-    clip_put(term_, y, tx, inner_w, line, name_fg, row_bg, false);
+    Rgb name_fg = hidden ? kTheme.gray_dim : r.node->is_dir ? kTheme.accent : kTheme.text_secondary;
+    if (sel || renaming) name_fg = kTheme.text_primary;
+    put_row(y, prefix, node, name_fg, sel || renaming);
   }
 }
 
 void Editor::draw_yank_toast() {
   if (yank_toast_.empty()) return;
+  timespec now {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  long ms = (now.tv_sec - yank_toast_ts_.tv_sec) * 1000L +
+            (now.tv_nsec - yank_toast_ts_.tv_nsec) / 1000000L;
+  if (ms > 800) {
+    yank_toast_.clear();
+    return;
+  }
   Box tree = tree_box(term_.rows(), term_.cols());
   if (tree.w < 4) return;
-  std::string line = " COPIED  " + yank_toast_;
+  std::string line = " PATH: " + yank_toast_;
   int inner = tree.w - 2;
   if (inner < 1) return;
   if (display_width(line, line.size()) > inner) line.resize(byte_at_width(line, inner));
@@ -645,8 +1715,14 @@ void Editor::draw_find_popup() {
   const int rows = term_.rows();
   const int cols = term_.cols();
   Box list, content, query;
-  find_pair_boxes(rows, cols, &list, &content);
+  find_pair_boxes(rows, cols, &list, &content, finder_.mode() == Finder::Mode::Buffer);
   query = find_query_box(rows, cols);
+  if (finder_.mode() == Finder::Mode::Tags || finder_.mode() == Finder::Mode::Bufs ||
+      finder_.mode() == Finder::Mode::Outline || finder_.mode() == Finder::Mode::Complete) {
+    int bottom = rows - kPadV - kFooter;
+    list.h = bottom - list.y;
+    content.h = list.h;
+  }
   if (query.w < 4) return;
 
   const Rgb border = kTheme.accent;
@@ -655,7 +1731,11 @@ void Editor::draw_find_popup() {
 
   constexpr int kPad = 2;
   if (list.h >= 3 && list.w >= 6) {
-    const char* list_title = finder_.mode() == Finder::Mode::Files ? " FILES " : " MATCHES ";
+    const char* list_title = finder_.mode() == Finder::Mode::Files ? " FILES "
+                           : finder_.mode() == Finder::Mode::Bufs  ? " BUFFERS "
+                           : finder_.mode() == Finder::Mode::Outline ? " OUTLINE "
+                           : finder_.mode() == Finder::Mode::Complete ? " COMPLETE "
+                                                                   : " MATCHES ";
     draw_box_frame(term_, list, list_title, border, bg);
     const int tx = list.x + 1 + kPad;
     const int inner_w = list.w - 2 - kPad;
@@ -668,17 +1748,35 @@ void Editor::draw_find_popup() {
       size_t idx = static_cast<size_t>(find_top_ + i);
       int y = list.y + 1 + i;
       bool sel = idx == find_sel_ && idx < finder_.size();
-      Rgb row_bg = sel ? kTheme.bg_light : bg;
-      if (sel && inner_w > 0) term_.fill_row(y, tx, inner_w, row_bg);
+      Rgb row_bg = bg;
       if (idx >= finder_.size()) continue;
       const FindHit& h = finder_.hit(idx);
-      std::string line = std::string(file_icon(h.path, false, false)) + " " + h.label;
+      std::string line = h.label;
+      if (finder_.mode() != Finder::Mode::Buffer)
+        line = std::string(file_icon(h.path, false, false)) + " " + h.label;
       bool hidden = false;
       auto sl = h.label.find_last_of('/');
       std::string base = sl == std::string::npos ? h.label : h.label.substr(sl + 1);
       if (!base.empty() && base[0] == '.') hidden = true;
-      Rgb row_fg = sel ? kTheme.text_primary : hidden ? kTheme.gray_dim : kTheme.text_secondary;
-      clip_put(term_, y, tx, inner_w, line, row_fg, row_bg, false);
+      Rgb row_fg = hidden ? kTheme.gray_dim : kTheme.text_secondary;
+      if (sel) row_fg = kTheme.text_primary;
+      bool word_list = finder_.mode() == Finder::Mode::Buffer || finder_.mode() == Finder::Mode::Words;
+      if (word_list && h.len > 0) {
+        size_t col = 0;
+        if (finder_.mode() == Finder::Mode::Buffer) {
+          size_t lead = 0;
+          while (lead < h.preview.size() && (h.preview[lead] == ' ' || h.preview[lead] == '\t'))
+            ++lead;
+          col = (static_cast<size_t>(h.col) >= lead) ? static_cast<size_t>(h.col) - lead : 0;
+          auto sp = line.find("  ");
+          if (sp != std::string::npos) col += sp + 2;
+        }
+        put_match_span(term_, y, tx, inner_w, line, col, static_cast<size_t>(h.len), row_fg, row_bg);
+      } else if (sel && finder_.mode() != Finder::Mode::Buffer) {
+        draw_sel_chip(term_, y, tx, inner_w, line, row_fg, row_bg);
+      } else {
+        clip_put(term_, y, tx, inner_w, line, row_fg, row_bg, false);
+      }
     }
   }
 
@@ -694,18 +1792,24 @@ void Editor::draw_find_popup() {
       for (int i = 0; i < inner_h && i < static_cast<int>(lines.size()); ++i) {
         int lineno = start + i;
         bool here = h.line > 0 && lineno == h.line;
-        Rgb row_bg = here ? kTheme.bg_light : bg;
-        Rgb row_fg = here ? kTheme.text_primary : kTheme.text_secondary;
-        if (here) term_.fill_row(content.y + 1 + i, tx, inner_w, row_bg);
-        clip_put(term_, content.y + 1 + i, tx, inner_w, lines[static_cast<size_t>(i)], row_fg, row_bg,
-                 false);
+        Rgb row_bg = bg;
+        Rgb row_fg = kTheme.text_secondary;
+        if (here && h.len > 0) {
+          put_match_span(term_, content.y + 1 + i, tx, inner_w, lines[static_cast<size_t>(i)],
+                         static_cast<size_t>(h.col), static_cast<size_t>(h.len), row_fg, row_bg);
+        } else {
+          clip_put(term_, content.y + 1 + i, tx, inner_w, lines[static_cast<size_t>(i)], row_fg,
+                   row_bg, false);
+        }
       }
     }
   }
 
+  if (finder_.mode() != Finder::Mode::Tags && finder_.mode() != Finder::Mode::Bufs) {
   draw_box_frame(term_, query, nullptr, border, bg);
   std::string inner_s = std::string(kCmdPrefix) + finder_.query();
-  if (finder_.empty() && !finder_.query().empty()) inner_s += "  (no match)";
+  if (finder_.mode() == Finder::Mode::Words && finder_.empty() && !finder_.query().empty())
+    inner_s += "  (no match)";
   int inner = query.w - 2 - kPad;
   if (inner < 1) inner = query.w - 2;
   int dw = display_width(inner_s, inner_s.size());
@@ -715,6 +1819,7 @@ void Editor::draw_find_popup() {
     inner_s.resize(byte_at_width(inner_s, inner));
   }
   term_.put_str(query.y + 1, query.x + 1 + kPad, inner_s, fg, bg);
+  }
 }
 
 void Editor::draw_shell_popup() {
@@ -1011,8 +2116,10 @@ bool Editor::handle_shell(int k) {
 }
 
 void Editor::place_cursor() {
-  int y = kPadV + static_cast<int>(row_) - top_;
-  int x = text_x0() + display_width(buf_.line(row_), col_) - left_;
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  int y = text_top() + vis - top_;
+  int x = text_x0() + xoff;
   if (mode_ == Mode::Shell) {
     Box b = tree_box(term_.rows(), term_.cols());
     if (shell_.scroll() == 0) {
@@ -1032,27 +2139,44 @@ void Editor::place_cursor() {
     if (dw >= inner) dw = inner > 0 ? inner - 1 : 0;
     x = prompt.x + 1 + dw;
   } else if (mode_ == Mode::Find) {
-    Box b = find_query_box(term_.rows(), term_.cols());
-    constexpr int kPad = 2;
-    int inner = b.w - 2 - kPad;
-    int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) +
-             display_width(finder_.query(), finder_.query().size());
-    int cx = dw;
-    if (cx >= inner) cx = inner > 0 ? inner - 1 : 0;
-    y = b.y + 1;
-    x = b.x + 1 + kPad + cx;
-  } else if (mode_ == Mode::Tree) {
-    Box b = tree_box(term_.rows(), term_.cols());
-    y = b.y + 2 + static_cast<int>(tree_sel_) - tree_top_;
-    x = b.x + 1 + 2;
-  } else if (mode_ == Mode::Command || mode_ == Mode::TreeInput) {
+    if (finder_.mode() == Finder::Mode::Tags || finder_.mode() == Finder::Mode::Bufs ||
+      finder_.mode() == Finder::Mode::Outline || finder_.mode() == Finder::Mode::Complete) {
+      Box list, content;
+      find_pair_boxes(term_.rows(), term_.cols(), &list, &content,
+                     finder_.mode() == Finder::Mode::Buffer);
+      y = list.y + 1 + static_cast<int>(find_sel_) - find_top_;
+      x = list.x + 1 + 2;
+    } else {
+      Box b = find_query_box(term_.rows(), term_.cols());
+      constexpr int kPad = 2;
+      int inner = b.w - 2 - kPad;
+      int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) +
+               display_width(finder_.query(), finder_.query().size());
+      int cx = dw;
+      if (cx >= inner) cx = inner > 0 ? inner - 1 : 0;
+      y = b.y + 1;
+      x = b.x + 1 + kPad + cx;
+    }
+  } else if (mode_ == Mode::Tree || mode_ == Mode::TreeInput || mode_ == Mode::Help) {
+    term_.hide_cursor();
+    return;
+  } else if (mode_ == Mode::Diff) {
+    Box list, left, right;
+    diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
+    y = left.y + 1;
+    x = left.x + 1;
+  } else if (mode_ == Mode::Command || mode_ == Mode::Search) {
     Box b = command_box(term_.rows(), term_.cols());
     int inner = b.w - 2;
-    std::string shown = cmd_;
-    if (mode_ == Mode::TreeInput) {
-      shown = std::string(tree_rename_ ? "rename  " : "add  ") + tree_input_;
+    std::string shown;
+    if (name_pending_) {
+      shown = " Plz name the file (enter) > " + cmd_;
+    } else if (mode_ == Mode::Search) {
+      shown = std::string(kCmdPrefix) + cmd_;
+    } else {
+      shown = std::string(kCmdPrefix) + cmd_;
     }
-    int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) + display_width(shown, shown.size());
+    int dw = display_width(shown, shown.size());
     int cx = dw;
     if (cx >= inner) cx = inner > 0 ? inner - 1 : 0;
     y = b.y + 1;
@@ -1077,24 +2201,127 @@ void Editor::open_find_buffer() {
   mode_ = Mode::Find;
 }
 
+void Editor::center_on_row() {
+  int inner_h = text_inner_h();
+  if (inner_h < 1) inner_h = 1;
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  top_ = vis - inner_h / 2;
+  if (top_ < 0) top_ = 0;
+}
+
+void Editor::set_jump_hl(size_t row, size_t col, size_t len) {
+  hl_row_ = row;
+  hl_col_ = col;
+  hl_len_ = len;
+}
+
+bool Editor::search_from(size_t row, size_t col, bool fwd, bool wrap) {
+  if (search_.empty() || buf_.nlines() == 0) return false;
+  auto hit = [&](size_t r, size_t at) {
+    row_ = r;
+    col_ = at;
+    set_jump_hl(r, at, search_.size());
+    center_on_row();
+    set_curswant();
+    return true;
+  };
+  const size_t n = buf_.nlines();
+  if (fwd) {
+    for (size_t r = row; r < n; ++r) {
+      size_t from = r == row ? col : 0;
+      size_t at = buf_.line(r).find(search_, from);
+      if (at != std::string::npos) return hit(r, at);
+    }
+    if (!wrap) return false;
+    for (size_t r = 0; r <= row && r < n; ++r) {
+      size_t at = buf_.line(r).find(search_);
+      if (at == std::string::npos) continue;
+      if (r < row || at < col) return hit(r, at);
+    }
+    return false;
+  }
+  for (size_t r = row + 1; r > 0; --r) {
+    size_t ri = r - 1;
+    const std::string& ln = buf_.line(ri);
+    size_t last = ri == row ? col : ln.size();
+    if (last < search_.size()) continue;
+    size_t at = ln.rfind(search_, last - search_.size());
+    if (at != std::string::npos && at + search_.size() <= last) return hit(ri, at);
+  }
+  if (!wrap) return false;
+  for (size_t r = n; r > row; --r) {
+    size_t ri = r - 1;
+    const std::string& ln = buf_.line(ri);
+    if (ln.size() < search_.size()) continue;
+    size_t at = ln.rfind(search_);
+    if (at != std::string::npos) return hit(ri, at);
+  }
+  return false;
+}
+
+bool Editor::search_next(bool fwd) {
+  if (search_.empty()) {
+    msg_ = "no search";
+    return true;
+  }
+  size_t r = row_;
+  size_t c = col_;
+  if (fwd) {
+    if (c < buf_.line(r).size()) c = utf8_next(buf_.line(r), c);
+    else if (r + 1 < buf_.nlines()) {
+      ++r;
+      c = 0;
+    }
+  } else if (c > 0) {
+    c = utf8_prev(buf_.line(r), c);
+  } else if (r > 0) {
+    --r;
+    c = buf_.line(r).size();
+  }
+  if (!search_from(r, c, fwd, true)) msg_ = "no match";
+  return true;
+}
+
 bool Editor::open_find_hit() {
   if (finder_.empty() || find_sel_ >= finder_.size()) return true;
+  if (finder_.mode() == Finder::Mode::Bufs) {
+    if (!switch_buf(find_sel_)) msg_ = "cannot open";
+    mode_ = Mode::Normal;
+    return true;
+  }
+  if (finder_.mode() == Finder::Mode::Complete) {
+    apply_complete(find_sel_);
+    mode_ = Mode::Insert;
+    return true;
+  }
   const FindHit& h = finder_.hit(find_sel_);
+  bool tags = finder_.mode() == Finder::Mode::Tags;
   bool same = !buf_.path().empty() && buf_.path() == h.path;
   if (!same && buf_.dirty()) {
     msg_ = "no write since last change";
     mode_ = Mode::Normal;
     return true;
   }
+  if (tags) jumps_.push_back({buf_.path(), row_, col_});
   if (!same) {
-    if (!open(h.path)) msg_ = "cannot open";
+    if (!open(h.path)) {
+      if (tags && !jumps_.empty()) jumps_.pop_back();
+      msg_ = "cannot open";
+      mode_ = Mode::Normal;
+      return true;
+    }
     top_ = left_ = 0;
   }
   if (h.line > 0) {
     row_ = static_cast<size_t>(h.line - 1);
     col_ = static_cast<size_t>(h.col);
+    size_t len = h.len > 0 ? static_cast<size_t>(h.len) : buf_.line(row_).size();
+    set_jump_hl(row_, col_, len);
+    center_on_row();
   } else {
     row_ = col_ = 0;
+    hl_len_ = 0;
   }
   set_curswant();
   mode_ = Mode::Normal;
@@ -1105,6 +2332,7 @@ bool Editor::handle_find(int k) {
   if (k == Term::kKeyMouse) return true;
   if (k == Term::kKeyEsc) {
     mode_ = Mode::Normal;
+    restore_splash_if_empty();
     return true;
   }
   if (k == Term::kKeyEnter) return open_find_hit();
@@ -1116,6 +2344,9 @@ bool Editor::handle_find(int k) {
     if (find_sel_ > 0) --find_sel_;
     return true;
   }
+  if (finder_.mode() == Finder::Mode::Tags || finder_.mode() == Finder::Mode::Bufs ||
+      finder_.mode() == Finder::Mode::Outline || finder_.mode() == Finder::Mode::Complete)
+    return true;
   if (k == Term::kKeyBackspace) {
     std::string q = finder_.query();
     if (!q.empty()) {
@@ -1139,11 +2370,19 @@ bool Editor::handle_find(int k) {
   return true;
 }
 
+void Editor::restore_splash_if_empty() {
+  if (buf_.path().empty() && !buf_.dirty()) splash_ = true;
+}
+
 void Editor::open_tree() {
   tree_.open_cwd();
   tree_sel_ = 0;
   tree_top_ = 0;
   tree_left_ = 0;
+  if (!buf_.path().empty()) {
+    int idx = tree_.reveal(buf_.path());
+    if (idx >= 0) tree_sel_ = static_cast<size_t>(idx);
+  }
   tree_yank_pending_ = false;
   tree_drag_ = false;
   yank_toast_.clear();
@@ -1169,6 +2408,7 @@ bool Editor::yank_tree_path(bool absolute) {
   std::string s = absolute ? n->path : rel_from_root(tree_.root(), n->path);
   term_.copy_clipboard(s);
   yank_toast_ = s;
+  clock_gettime(CLOCK_MONOTONIC, &yank_toast_ts_);
   msg_.clear();
   return true;
 }
@@ -1202,7 +2442,23 @@ bool Editor::handle_tree_mouse() {
     int row = m.y - (b.y + 2);
     if (row >= 0 && row < inner_h) {
       size_t idx = static_cast<size_t>(tree_top_ + row);
-      if (idx < tree_.size()) tree_sel_ = idx;
+      if (idx < tree_.size()) {
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        bool dbl = idx == tree_click_idx_;
+        if (dbl) {
+          long ms = (now.tv_sec - tree_click_ts_.tv_sec) * 1000L +
+                    (now.tv_nsec - tree_click_ts_.tv_nsec) / 1000000L;
+          dbl = ms >= 0 && ms < 400;
+        }
+        tree_sel_ = idx;
+        tree_click_idx_ = idx;
+        tree_click_ts_ = now;
+        if (dbl) {
+          tree_drag_ = false;
+          return open_tree_entry();
+        }
+      }
     }
     tree_drag_ = true;
     tree_drag_x_ = m.x;
@@ -1220,6 +2476,51 @@ bool Editor::handle_tree_mouse() {
   return true;
 }
 
+bool Editor::open_tree_file(const std::string& path, bool split, bool hex) {
+  if (is_compressed(path) && !hex) {
+    msg_ = "compressed, not opened";
+    return true;
+  }
+  if (!split && buf_.dirty() && buf_.path() != path) {
+    msg_ = "no write since last change";
+    return true;
+  }
+  if (split) {
+    if (!split_) {
+      other_.buf = buf_;
+      other_.row = row_;
+      other_.col = col_;
+      other_.top = top_;
+      other_.curswant = curswant_;
+      other_live_ = true;
+      split_ = true;
+      pane_ = 1;
+    }
+  }
+  if (hex) {
+    stash_buf();
+    if (!buf_.load(path, true)) {
+      msg_ = "cannot open";
+      return true;
+    }
+    row_ = col_ = 0;
+    curswant_ = 0;
+    top_ = left_ = 0;
+    wrap_w_ = -1;
+    mode_ = Mode::Normal;
+    return true;
+  }
+  if (!open(path)) {
+    msg_ = "cannot open";
+    return true;
+  }
+  row_ = col_ = 0;
+  curswant_ = 0;
+  top_ = left_ = 0;
+  mode_ = Mode::Normal;
+  return true;
+}
+
 bool Editor::open_tree_entry() {
   if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
   const TreeNode* n = tree_.row(tree_sel_).node;
@@ -1228,18 +2529,7 @@ bool Editor::open_tree_entry() {
     if (tree_sel_ >= tree_.size() && !tree_.empty()) tree_sel_ = tree_.size() - 1;
     return true;
   }
-  if (buf_.dirty()) {
-    msg_ = "no write since last change";
-    mode_ = Mode::Normal;
-    return true;
-  }
-  std::string p = n->path;
-  if (!open(p)) msg_ = "cannot open";
-  row_ = col_ = 0;
-  curswant_ = 0;
-  top_ = left_ = 0;
-  mode_ = Mode::Normal;
-  return true;
+  return open_tree_file(n->path, false);
 }
 
 bool Editor::handle_tree(int k) {
@@ -1249,6 +2539,7 @@ bool Editor::handle_tree(int k) {
     tree_yank_pending_ = false;
     yank_toast_.clear();
     mode_ = Mode::Normal;
+    restore_splash_if_empty();
     return true;
   }
   if (tree_yank_pending_) {
@@ -1265,6 +2556,7 @@ bool Editor::handle_tree(int k) {
   }
   if (k == 'q') {
     mode_ = Mode::Normal;
+    restore_splash_if_empty();
     return true;
   }
   if (k == 'j' || k == Term::kKeyDown) {
@@ -1275,7 +2567,7 @@ bool Editor::handle_tree(int k) {
     if (tree_sel_ > 0) --tree_sel_;
     return true;
   }
-  if (k == 'h' || k == Term::kKeyLeft) {
+  if (k == Term::kKeyLeft) {
     if (tree_left_ > 0) {
       --tree_left_;
       return true;
@@ -1284,6 +2576,15 @@ bool Editor::handle_tree(int k) {
     const TreeNode* n = tree_.row(tree_sel_).node;
     if (n->is_dir && n->expanded) tree_.toggle(tree_sel_);
     return true;
+  }
+  if (k == 'h') {
+    if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
+    const TreeNode* n = tree_.row(tree_sel_).node;
+    if (n->is_dir) {
+      if (n->expanded) tree_.toggle(tree_sel_);
+      return true;
+    }
+    return open_tree_file(n->path, false, true);
   }
   if (k == 'l' || k == Term::kKeyRight) {
     if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
@@ -1306,6 +2607,24 @@ bool Editor::handle_tree(int k) {
     begin_tree_input(true);
     return true;
   }
+  if (k == 's') {
+    if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
+    const TreeNode* n = tree_.row(tree_sel_).node;
+    if (n->is_dir) {
+      tree_.toggle(tree_sel_);
+      return true;
+    }
+    return open_tree_file(n->path, true);
+  }
+  if (k == 't') {
+    if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
+    const TreeNode* n = tree_.row(tree_sel_).node;
+    if (n->is_dir) {
+      tree_.toggle(tree_sel_);
+      return true;
+    }
+    return open_tree_file(n->path, false);
+  }
   return true;
 }
 
@@ -1313,7 +2632,12 @@ void Editor::begin_tree_input(bool rename) {
   if (tree_.empty() || tree_sel_ >= tree_.size()) return;
   tree_rename_ = rename;
   tree_input_.clear();
-  if (rename) tree_input_ = tree_.row(tree_sel_).node->name;
+  if (rename) {
+    tree_input_ = tree_.row(tree_sel_).node->name;
+  } else {
+    // nvim-style: type the new name on this row
+    tree_input_.clear();
+  }
   mode_ = Mode::TreeInput;
 }
 
@@ -1400,6 +2724,305 @@ void Editor::clear_sel() {
   mouse_drag_ = false;
 }
 
+void Editor::sel_bounds(size_t* ar, size_t* ac, size_t* br, size_t* bc) const {
+  *ar = sel_row_;
+  *ac = sel_col_;
+  *br = row_;
+  *bc = col_;
+  if (*ar > *br || (*ar == *br && *ac > *bc)) {
+    std::swap(*ar, *br);
+    std::swap(*ac, *bc);
+  }
+  if (sel_line_) {
+    *ac = 0;
+    *bc = buf_.line(*br).size();
+  }
+}
+
+std::string Editor::sel_text() const {
+  if (!sel_on_) return {};
+  size_t ar, ac, br, bc;
+  sel_bounds(&ar, &ac, &br, &bc);
+  std::string out;
+  if (ar == br) {
+    const std::string& ln = buf_.line(ar);
+    if (ac > ln.size()) ac = ln.size();
+    if (bc > ln.size()) bc = ln.size();
+    out = ln.substr(ac, bc - ac);
+    if (sel_line_) out += '\n';
+    return out;
+  }
+  {
+    const std::string& ln = buf_.line(ar);
+    size_t a = ac > ln.size() ? ln.size() : ac;
+    out = ln.substr(a);
+    out += '\n';
+  }
+  for (size_t r = ar + 1; r < br; ++r) {
+    out += buf_.line(r);
+    out += '\n';
+  }
+  {
+    const std::string& ln = buf_.line(br);
+    size_t b = bc > ln.size() ? ln.size() : bc;
+    out += ln.substr(0, b);
+    if (sel_line_) out += '\n';
+  }
+  return out;
+}
+
+void Editor::delete_sel() {
+  if (!sel_on_) return;
+  size_t ar, ac, br, bc;
+  sel_bounds(&ar, &ac, &br, &bc);
+  if (ar == br) {
+    std::string ln = buf_.line(ar);
+    if (ac > ln.size()) ac = ln.size();
+    if (bc > ln.size()) bc = ln.size();
+    ln.erase(ac, bc - ac);
+    buf_.set_line(ar, ln);
+    if (sel_line_ && buf_.nlines() > 1) {
+      if (ar + 1 < buf_.nlines()) buf_.join(ar);
+      else if (ar > 0) {
+        buf_.join(ar - 1);
+        ar -= 1;
+        ac = buf_.line(ar).size();
+      }
+    }
+    row_ = ar;
+    col_ = ac;
+    clear_sel();
+    set_curswant();
+    return;
+  }
+  std::string first = buf_.line(ar);
+  std::string last = buf_.line(br);
+  if (ac > first.size()) ac = first.size();
+  if (bc > last.size()) bc = last.size();
+  first.resize(ac);
+  first += last.substr(bc);
+  buf_.set_line(ar, first);
+  for (size_t r = br; r > ar; --r) buf_.join(ar);
+  if (sel_line_ && ar + 1 < buf_.nlines() && buf_.line(ar).empty()) buf_.join(ar);
+  row_ = ar;
+  col_ = ac;
+  clear_sel();
+  set_curswant();
+}
+
+void Editor::snapshot() {
+  UndoFrame f;
+  f.lines = buf_.lines();
+  f.dirty = buf_.dirty();
+  f.row = row_;
+  f.col = col_;
+  f.reg = reg_;
+  f.reg_line = reg_line_;
+  undo_.push_back(std::move(f));
+  if (undo_.size() > 64) undo_.erase(undo_.begin());
+  redo_.clear();
+}
+
+bool Editor::undo_last() {
+  if (undo_.empty()) {
+    msg_ = "already at oldest change";
+    return true;
+  }
+  UndoFrame cur;
+  cur.lines = buf_.lines();
+  cur.dirty = buf_.dirty();
+  cur.row = row_;
+  cur.col = col_;
+  cur.reg = reg_;
+  cur.reg_line = reg_line_;
+  UndoFrame f = std::move(undo_.back());
+  undo_.pop_back();
+  redo_.push_back(std::move(cur));
+  buf_.replace_all(std::move(f.lines), f.dirty);
+  row_ = f.row;
+  col_ = f.col;
+  reg_ = std::move(f.reg);
+  reg_line_ = f.reg_line;
+  if (row_ >= buf_.nlines()) row_ = buf_.nlines() ? buf_.nlines() - 1 : 0;
+  if (col_ > buf_.line(row_).size()) col_ = buf_.line(row_).size();
+  wrap_w_ = -1;
+  git_rev_ = static_cast<uint64_t>(-1);
+  clear_sel();
+  set_curswant();
+  return true;
+}
+
+bool Editor::redo_last() {
+  if (redo_.empty()) {
+    msg_ = "already at newest change";
+    return true;
+  }
+  UndoFrame cur;
+  cur.lines = buf_.lines();
+  cur.dirty = buf_.dirty();
+  cur.row = row_;
+  cur.col = col_;
+  cur.reg = reg_;
+  cur.reg_line = reg_line_;
+  UndoFrame f = std::move(redo_.back());
+  redo_.pop_back();
+  undo_.push_back(std::move(cur));
+  buf_.replace_all(std::move(f.lines), f.dirty);
+  row_ = f.row;
+  col_ = f.col;
+  reg_ = std::move(f.reg);
+  reg_line_ = f.reg_line;
+  if (row_ >= buf_.nlines()) row_ = buf_.nlines() ? buf_.nlines() - 1 : 0;
+  if (col_ > buf_.line(row_).size()) col_ = buf_.line(row_).size();
+  wrap_w_ = -1;
+  git_rev_ = static_cast<uint64_t>(-1);
+  clear_sel();
+  set_curswant();
+  return true;
+}
+
+void Editor::refresh_git() {
+  if (git_path_ == buf_.path() && git_rev_ == buf_.rev() && git_marks_.size() == buf_.nlines())
+    return;
+  git_path_ = buf_.path();
+  git_rev_ = buf_.rev();
+  git_marks_ = diff_.line_marks(buf_.path(), buf_.lines());
+}
+
+char Editor::git_mark(size_t row) const {
+  const_cast<Editor*>(this)->refresh_git();
+  if (row >= git_marks_.size()) return ' ';
+  return git_marks_[row];
+}
+
+bool Editor::complete() {
+  std::string prefix = ident_at_cursor();
+  if (prefix.empty()) {
+    insert_indent_unit();
+    return true;
+  }
+  size_t a = col_;
+  const std::string& ln = buf_.line(row_);
+  if (a > ln.size()) a = ln.size();
+  while (a > 0) {
+    unsigned char c = static_cast<unsigned char>(ln[a - 1]);
+    if (!(std::isalnum(c) || c == '_' || c == '$')) break;
+    --a;
+  }
+  std::vector<std::string> cands;
+  auto add = [&](const std::string& w) {
+    if (w.size() <= prefix.size()) return;
+    if (w.compare(0, prefix.size(), prefix) != 0) return;
+    for (const auto& x : cands)
+      if (x == w) return;
+    cands.push_back(w);
+  };
+  for (const char* const* p = kCommonKw; *p; ++p) add(*p);
+  for (size_t r = 0; r < buf_.nlines(); ++r) {
+    const std::string& line = buf_.line(r);
+    size_t i = 0;
+    while (i < line.size()) {
+      unsigned char c = static_cast<unsigned char>(line[i]);
+      if (std::isalpha(c) || c == '_' || c == '$') {
+        size_t j = i + 1;
+        while (j < line.size()) {
+          unsigned char d = static_cast<unsigned char>(line[j]);
+          if (!(std::isalnum(d) || d == '_' || d == '$')) break;
+          ++j;
+        }
+        add(line.substr(i, j - i));
+        i = j;
+        continue;
+      }
+      ++i;
+    }
+  }
+  if (cands.empty()) {
+    insert_indent_unit();
+    return true;
+  }
+  std::sort(cands.begin(), cands.end());
+  if (cands.size() == 1) {
+    apply_complete_pick(cands.front(), a, prefix.size());
+    return true;
+  }
+  complete_cands_ = std::move(cands);
+  complete_a_ = a;
+  complete_n_ = prefix.size();
+  std::vector<FindHit> hits;
+  for (const auto& w : complete_cands_) {
+    FindHit h;
+    h.kind = FindHit::Word;
+    h.path = buf_.path();
+    h.label = w;
+    h.line = static_cast<int>(row_) + 1;
+    hits.push_back(std::move(h));
+  }
+  finder_.open_hits(Finder::Mode::Complete, std::move(hits));
+  find_sel_ = 0;
+  find_top_ = 0;
+  mode_ = Mode::Find;
+  return true;
+}
+
+void Editor::apply_complete_pick(const std::string& pick, size_t a, size_t n) {
+  snapshot();
+  std::string line = buf_.line(row_);
+  if (a > line.size()) a = line.size();
+  size_t b = a + n;
+  if (b > line.size()) b = line.size();
+  line.replace(a, b - a, pick);
+  buf_.set_line(row_, std::move(line));
+  col_ = a + pick.size();
+  set_curswant();
+}
+
+void Editor::apply_complete(size_t i) {
+  if (i >= complete_cands_.size()) return;
+  apply_complete_pick(complete_cands_[i], complete_a_, complete_n_);
+  complete_cands_.clear();
+}
+
+void Editor::paste_text(const std::string& s) {
+  if (s.empty()) return;
+  snapshot();
+  if (buf_.nlines() == 0) buf_.new_file(buf_.path());
+  size_t i = 0;
+  while (i < s.size()) {
+    size_t nl = s.find('\n', i);
+    if (nl == std::string::npos) {
+      buf_.insert_str(row_, col_, s.substr(i));
+      col_ += s.size() - i;
+      break;
+    }
+    buf_.insert_str(row_, col_, s.substr(i, nl - i));
+    col_ += nl - i;
+    buf_.split(row_, col_);
+    row_ += 1;
+    col_ = 0;
+    i = nl + 1;
+  }
+  set_curswant();
+}
+
+bool Editor::yank_sel(bool to_clip, bool cut) {
+  if (!sel_on_) {
+    msg_ = "no selection";
+    return true;
+  }
+  std::string s = sel_text();
+  if (cut) snapshot();
+  if (to_clip)
+    term_.copy_clipboard(s);
+  else {
+    reg_ = s;
+    reg_line_ = sel_line_;
+  }
+  if (cut) delete_sel();
+  else clear_sel();
+  return true;
+}
+
 bool Editor::sel_covers(size_t r, size_t c) const {
   if (!sel_on_) return false;
   size_t ar = sel_row_, ac = sel_col_, br = row_, bc = col_;
@@ -1416,37 +3039,38 @@ bool Editor::sel_covers(size_t r, size_t c) const {
 }
 
 bool Editor::mouse_to_pos(int my, int mx, size_t* out_row, size_t* out_col) {
-  int y0 = kPadV;
-  int inner_h = term_.rows() - 2 * kPadV - kFooter;
+  int y0 = text_top();
+  int inner_h = text_inner_h();
   int row_i = my - y0;
   if (row_i < 0 || row_i >= inner_h) return false;
-  size_t r = static_cast<size_t>(top_ + row_i);
-  if (r >= buf_.nlines()) {
-    if (buf_.nlines() == 0) return false;
-    r = buf_.nlines() - 1;
-  }
+  int vis = top_ + row_i;
   int x0 = text_x0();
-  int col_disp = mx - x0 + left_;
-  if (col_disp < 0) col_disp = 0;
-  *out_row = r;
-  *out_col = byte_at_width(buf_.line(r), col_disp);
+  int xoff = mx - x0;
+  if (xoff < 0) xoff = 0;
+  pos_from_vis(vis, xoff, out_row, out_col);
   return true;
 }
 
 bool Editor::handle_buffer_mouse() {
   Term::Mouse m;
   if (!term_.last_mouse(&m)) return true;
-  int inner_h = term_.rows() - 2 * kPadV - kFooter;
+  int inner_h = text_inner_h();
+  if (m.press && !m.motion && m.button == 0 && m.y == 0 && show_tabs() && click_tab(m.x))
+    return true;
   if (m.button == 64) {
     if (top_ > 0) --top_;
-    if (static_cast<int>(row_) >= top_ + inner_h) row_ = static_cast<size_t>(top_ + inner_h - 1);
+    int vis = 0, xoff = 0;
+    vis_at(row_, col_, &vis, &xoff);
+    if (vis >= top_ + inner_h) pos_from_vis(top_ + inner_h - 1, xoff, &row_, &col_);
     return true;
   }
   if (m.button == 65) {
-    int max_top = static_cast<int>(buf_.nlines()) - inner_h;
+    int max_top = vis_count() - inner_h;
     if (max_top < 0) max_top = 0;
     if (top_ < max_top) ++top_;
-    if (static_cast<int>(row_) < top_) row_ = static_cast<size_t>(top_);
+    int vis = 0, xoff = 0;
+    vis_at(row_, col_, &vis, &xoff);
+    if (vis < top_) pos_from_vis(top_, xoff, &row_, &col_);
     return true;
   }
   if (m.button != 0) return true;
@@ -1458,9 +3082,28 @@ bool Editor::handle_buffer_mouse() {
   if (m.press && !m.motion) {
     row_ = r;
     col_ = c;
+    sel_on_ = false;
+    sel_line_ = false;
+    sel_row_ = r;
+    sel_col_ = c;
+    mouse_drag_ = true;
     set_curswant();
     return true;
   }
+  if (m.motion && (mouse_drag_ || m.press)) {
+    if (!mouse_drag_) {
+      sel_row_ = r;
+      sel_col_ = c;
+    }
+    row_ = r;
+    col_ = c;
+    sel_on_ = (r != sel_row_ || c != sel_col_);
+    sel_line_ = false;
+    mouse_drag_ = true;
+    set_curswant();
+    return true;
+  }
+  if (!m.press) mouse_drag_ = false;
   return true;
 }
 
@@ -1498,11 +3141,58 @@ bool Editor::handle_normal(int k) {
       open_agent();
       return true;
     }
+    if (k == 'j' || k == 'J') {
+      msg_.clear();
+      open_diff();
+      return true;
+    }
+    if (k == 'g' || k == 'G') {
+      msg_.clear();
+      return jump_tag();
+    }
+    if (k == 'b' || k == 'B') {
+      msg_.clear();
+      return jump_back();
+    }
+    if (k == 'h' || k == 'H') {
+      msg_.clear();
+      open_help();
+      return true;
+    }
+    if (k == 'o' || k == 'O') {
+      msg_.clear();
+      open_outline();
+      return true;
+    }
+    if (k == 'v' || k == 'V') {
+      msg_.clear();
+      toggle_split();
+      return true;
+    }
+    if (k == 'w' || k == 'W') {
+      msg_.clear();
+      if (split_ && other_live_) {
+        swap_with_other();
+        pane_ = 1 - pane_;
+        wrap_w_ = -1;
+      }
+      return true;
+    }
     if (k == ' ') {
       space_pending_ = true;
       return true;
     }
     // Space was a leader, not an insert. Drop the follow-up if it is not E.
+    if (k == Term::kKeyEsc) return true;
+  }
+  if (g_pending_) {
+    g_pending_ = false;
+    if (k == 'g') {
+      msg_.clear();
+      row_ = 0;
+      col_ = byte_col(buf_.line(row_), curswant_);
+      return true;
+    }
     if (k == Term::kKeyEsc) return true;
   }
   msg_.clear();
@@ -1530,7 +3220,58 @@ bool Editor::handle_normal(int k) {
   }
   if (k == Term::kKeyEsc) {
     clear_sel();
+    hl_len_ = 0;
+    g_pending_ = false;
+    count_ = 0;
+    op_pending_ = 0;
+    inner_pending_ = false;
     return true;
+  }
+  if (k >= '1' && k <= '9' && !op_pending_) {
+    count_ = count_ * 10 + (k - '0');
+    return true;
+  }
+  if (k == '0' && count_ > 0) {
+    count_ = count_ * 10;
+    return true;
+  }
+  if (op_pending_) {
+    char op = op_pending_;
+    if (k == 'i') {
+      inner_pending_ = true;
+      return true;
+    }
+    if (k == 'w') {
+      int n = repeat();
+      count_ = 0;
+      op_pending_ = 0;
+      bool inner = inner_pending_;
+      inner_pending_ = false;
+      for (int i = 0; i < n; ++i) op_word(op, inner);
+      return true;
+    }
+    if (k == 'd' && op == 'd') {
+      int n = repeat();
+      count_ = 0;
+      op_pending_ = 0;
+      snapshot();
+      for (int i = 0; i < n && buf_.nlines() > 1; ++i) {
+        size_t r = row_;
+        if (r >= buf_.nlines()) break;
+        buf_.set_line(r, "");
+        if (r + 1 < buf_.nlines()) buf_.join(r);
+        else if (r > 0) {
+          buf_.join(r - 1);
+          row_ = r - 1;
+        }
+      }
+      col_ = 0;
+      set_curswant();
+      return true;
+    }
+    op_pending_ = 0;
+    inner_pending_ = false;
+    count_ = 0;
   }
   if (k == 'i' || k == 'a' || k == 'I' || k == 'A' || k == 'o' || k == 'O') {
     if (buf_.binary()) {
@@ -1539,52 +3280,88 @@ bool Editor::handle_normal(int k) {
     }
   }
   if (k == 'i') {
+    hl_len_ = 0;
+    snapshot();
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'a') {
+    snapshot();
     move_right();
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'o') {
-    const std::string& ln = buf_.line(row_);
-    buf_.split(row_, ln.size());
+    snapshot();
+    std::string lead = indent_lead(buf_.line(row_));
+    buf_.split(row_, buf_.line(row_).size());
     row_ += 1;
     col_ = 0;
+    apply_auto_indent(lead);
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'O') {
+    snapshot();
+    std::string lead = indent_lead(buf_.line(row_));
     buf_.split(row_, 0);
     col_ = 0;
+    apply_auto_indent(lead);
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'I') {
+    snapshot();
     col_ = 0;
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'A') {
+    snapshot();
     col_ = buf_.line(row_).size();
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'h' || k == Term::kKeyLeft) {
-    move_left();
+    int n = repeat();
+    count_ = 0;
+    for (int i = 0; i < n; ++i) move_left();
     return true;
   }
   if (k == 'l' || k == Term::kKeyRight) {
-    move_right();
+    int n = repeat();
+    count_ = 0;
+    for (int i = 0; i < n; ++i) move_right();
     return true;
   }
   if (k == 'j' || k == Term::kKeyDown) {
-    move_down();
+    int n = repeat();
+    count_ = 0;
+    for (int i = 0; i < n; ++i) move_down();
     return true;
   }
   if (k == 'k' || k == Term::kKeyUp) {
-    move_up();
+    int n = repeat();
+    count_ = 0;
+    for (int i = 0; i < n; ++i) move_up();
+    return true;
+  }
+  if (k == 'g') {
+    g_pending_ = true;
+    return true;
+  }
+  if (k == 'G') {
+    if (buf_.nlines() == 0) return true;
+    if (count_ > 0) {
+      size_t dest = static_cast<size_t>(count_);
+      if (dest < 1) dest = 1;
+      if (dest > buf_.nlines()) dest = buf_.nlines();
+      row_ = dest - 1;
+      count_ = 0;
+    } else {
+      row_ = buf_.nlines() - 1;
+    }
+    col_ = byte_col(buf_.line(row_), curswant_);
     return true;
   }
   if (k == '0' || k == Term::kKeyHome) {
@@ -1598,26 +3375,81 @@ bool Editor::handle_normal(int k) {
     return true;
   }
   if (k == 'x') {
-    buf_.erase(row_, col_);
+    if (sel_on_) return yank_sel(false, true);
+    int n = repeat();
+    count_ = 0;
+    snapshot();
+    for (int i = 0; i < n; ++i) buf_.erase(row_, col_);
     set_curswant();
     return true;
   }
+  if (k == 'y') {
+    if (sel_on_) return yank_sel(false, false);
+    op_pending_ = 'y';
+    return true;
+  }
+  if (k == 'd') {
+    if (sel_on_) return yank_sel(false, true);
+    op_pending_ = 'd';
+    return true;
+  }
+  if (k == 'u') return undo_last();
+  if (k == Term::kKeyCtrlR) return redo_last();
+  if (k == 'c') {
+    if (sel_on_) {
+      yank_sel(false, true);
+      mode_ = Mode::Insert;
+      return true;
+    }
+    op_pending_ = 'c';
+    return true;
+  }
+  if (k == 'w' && !op_pending_) {
+    int n = repeat();
+    count_ = 0;
+    for (int i = 0; i < n; ++i) {
+      size_t r = row_, c = col_;
+      word_end(&r, &c, false);
+      row_ = r;
+      col_ = c;
+    }
+    set_curswant();
+    return true;
+  }
+  if (k == 'p') {
+    paste_text(reg_);
+    return true;
+  }
+  if (k == Term::kKeyCtrlC) return yank_sel(true, false);
+  if (k == Term::kKeyCtrlV) {
+    paste_text(term_.paste_clipboard());
+    return true;
+  }
+  if (k == '/') {
+    mode_ = Mode::Search;
+    cmd_.clear();
+    search_fwd_ = true;
+    return true;
+  }
+  if (k == 'n') return search_next(true);
+  if (k == 'N') return search_next(false);
   if (k == ':') {
     mode_ = Mode::Command;
     cmd_.clear();
     return true;
   }
   if (k == Term::kKeyCtrlD) {
-    int jump = std::max(1, (term_.rows() - 2 * kPadV - kFooter) / 2);
-    row_ = std::min(buf_.nlines() - 1, row_ + static_cast<size_t>(jump));
-    col_ = byte_at_width(buf_.line(row_), curswant_);
+    int jump = std::max(1, text_inner_h() / 2);
+    int vis = 0, xoff = 0;
+    vis_at(row_, col_, &vis, &xoff);
+    pos_from_vis(vis + jump, curswant_, &row_, &col_);
     return true;
   }
   if (k == Term::kKeyCtrlU) {
-    int jump = std::max(1, (term_.rows() - 2 * kPadV - kFooter) / 2);
-    if (row_ < static_cast<size_t>(jump)) row_ = 0;
-    else row_ -= static_cast<size_t>(jump);
-    col_ = byte_at_width(buf_.line(row_), curswant_);
+    int jump = std::max(1, text_inner_h() / 2);
+    int vis = 0, xoff = 0;
+    vis_at(row_, col_, &vis, &xoff);
+    pos_from_vis(vis - jump, curswant_, &row_, &col_);
     return true;
   }
   return true;
@@ -1631,13 +3463,16 @@ bool Editor::handle_insert(int k) {
     return true;
   }
   if (k == Term::kKeyEnter) {
+    std::string lead = indent_lead(buf_.line(row_));
     buf_.split(row_, col_);
     row_ += 1;
     col_ = 0;
-    set_curswant();
+    apply_auto_indent(lead);
     return true;
   }
+  if (k == Term::kKeyTab) return complete();
   if (k == Term::kKeyBackspace) {
+    if (outdent_backspace()) return true;
     buf_.backspace(&row_, &col_);
     set_curswant();
     return true;
@@ -1664,6 +3499,11 @@ bool Editor::handle_insert(int k) {
     return true;
   }
   if (k == Term::kKeyMouse) return handle_buffer_mouse();
+  if (k == Term::kKeyCtrlC) return yank_sel(true, false);
+  if (k == Term::kKeyCtrlV) {
+    paste_text(term_.paste_clipboard());
+    return true;
+  }
   if (k >= 32 && k < 0x1000) {
     buf_.insert(row_, col_, static_cast<char32_t>(k));
     char enc[4];
@@ -1679,10 +3519,28 @@ bool Editor::handle_command(int k) {
   if (k == Term::kKeyEsc) {
     mode_ = Mode::Normal;
     cmd_.clear();
+    name_pending_ = false;
+    save_quit_ = false;
+    restore_splash_if_empty();
     return true;
   }
   if (k == Term::kKeyEnter) {
+    if (mode_ == Mode::Search) {
+      search_ = cmd_;
+      cmd_.clear();
+      mode_ = Mode::Normal;
+      if (search_.empty()) return true;
+      size_t r = row_, c = col_;
+      if (c < buf_.line(r).size()) c = utf8_next(buf_.line(r), c);
+      if (!search_from(r, c, search_fwd_, true)) msg_ = "no match";
+      return true;
+    }
+    if (name_pending_) return commit_save_name() || !want_quit_;
     bool ok = do_command(cmd_);
+    if (name_pending_) {
+      cmd_.clear();
+      return true;
+    }
     cmd_.clear();
     if (!want_quit_ && mode_ == Mode::Command) mode_ = Mode::Normal;
     return ok || !want_quit_;
@@ -1693,6 +3551,8 @@ bool Editor::handle_command(int k) {
       cmd_.resize(p);
     } else {
       mode_ = Mode::Normal;
+      name_pending_ = false;
+      save_quit_ = false;
     }
     return true;
   }
@@ -1701,6 +3561,40 @@ bool Editor::handle_command(int k) {
     size_t n = utf8_encode(static_cast<char32_t>(k), enc);
     cmd_.append(enc, n);
   }
+  return true;
+}
+
+void Editor::ask_save_name(bool quit) {
+  name_pending_ = true;
+  save_quit_ = quit;
+  mode_ = Mode::Command;
+  cmd_.clear();
+  msg_.clear();
+}
+
+bool Editor::commit_save_name() {
+  std::string name = cmd_;
+  while (!name.empty() && name.front() == ' ') name.erase(name.begin());
+  while (!name.empty() && name.back() == ' ') name.pop_back();
+  if (name.empty() || name == "." || name == ".." || name[0] == '/' ||
+      name.find('/') != std::string::npos) {
+    msg_ = "bad name";
+    return true;
+  }
+  if (!buf_.save_as(name)) {
+    msg_ = "write failed";
+    return true;
+  }
+  bool quit = save_quit_;
+  name_pending_ = false;
+  save_quit_ = false;
+  cmd_.clear();
+  if (quit) {
+    want_quit_ = true;
+    return true;
+  }
+  mode_ = Mode::Normal;
+  msg_ = "written";
   return true;
 }
 
@@ -1729,8 +3623,43 @@ bool Editor::do_command(const std::string& cmd) {
       return true;
     }
   }
+  if (cmd == "google") {
+    set_indent(2);
+    return true;
+  }
+  if (cmd == "linux") {
+    set_indent(8);
+    return true;
+  }
   if (cmd == "q") return quit_if_ok();
   if (cmd == "q!") {
+    if (split_ && other_live_) {
+      split_ = false;
+      other_live_ = false;
+      pane_ = 0;
+      wrap_w_ = -1;
+      return true;
+    }
+    if (!bufs_.empty()) return close_buf(true);
+    want_quit_ = true;
+    return true;
+  }
+  if (cmd == "qa") {
+    stash_buf();
+    if (buf_.dirty() || (split_ && other_live_ && other_.buf.dirty())) {
+      msg_ = "no write since last change (:qa! to quit)";
+      return true;
+    }
+    for (const auto& s : bufs_) {
+      if (s.buf.dirty()) {
+        msg_ = "no write since last change (:qa! to quit)";
+        return true;
+      }
+    }
+    want_quit_ = true;
+    return true;
+  }
+  if (cmd == "qa!") {
     want_quit_ = true;
     return true;
   }
@@ -1740,7 +3669,7 @@ bool Editor::do_command(const std::string& cmd) {
       return true;
     }
     if (buf_.path().empty()) {
-      msg_ = "no file name";
+      ask_save_name(false);
       return true;
     }
     if (!buf_.save()) {
@@ -1756,7 +3685,7 @@ bool Editor::do_command(const std::string& cmd) {
       return true;
     }
     if (buf_.path().empty()) {
-      msg_ = "no file name";
+      ask_save_name(true);
       return true;
     }
     if (!buf_.save()) {
@@ -1766,8 +3695,21 @@ bool Editor::do_command(const std::string& cmd) {
     want_quit_ = true;
     return true;
   }
+  if (cmd == "ls") {
+    open_bufs();
+    return true;
+  }
+  if (cmd == "bd" || cmd == "bd!") return close_buf(cmd == "bd!");
+  if (cmd == "vs" || cmd == "vsplit") {
+    toggle_split();
+    return true;
+  }
   if (cmd.rfind("e ", 0) == 0) {
     std::string path = cmd.substr(2);
+    if (is_compressed(path)) {
+      msg_ = "compressed, not opened";
+      return true;
+    }
     if (!open(path)) msg_ = "cannot open";
     row_ = col_ = 0;
     top_ = left_ = 0;
@@ -2013,7 +3955,410 @@ bool Editor::handle_subst(int k) {
   return true;
 }
 
+std::string Editor::ident_at_cursor() const {
+  if (buf_.nlines() == 0) return {};
+  const std::string& ln = buf_.line(row_);
+  if (ln.empty()) return {};
+  size_t i = col_;
+  if (i > ln.size()) i = ln.size();
+  auto is_id = [](unsigned char c) {
+    return std::isalnum(c) || c == '_' || c == '$';
+  };
+  if (i == ln.size() || !is_id(static_cast<unsigned char>(ln[i]))) {
+    if (i == 0) return {};
+    --i;
+  }
+  if (!is_id(static_cast<unsigned char>(ln[i]))) return {};
+  size_t a = i;
+  while (a > 0 && is_id(static_cast<unsigned char>(ln[a - 1]))) --a;
+  size_t b = i + 1;
+  while (b < ln.size() && is_id(static_cast<unsigned char>(ln[b]))) ++b;
+  return ln.substr(a, b - a);
+}
+
+int Editor::line_of_pattern(const std::string& path, const std::string& pat) const {
+  if (pat.empty()) return 0;
+  if (!buf_.path().empty() && buf_.path() == path) {
+    for (size_t i = 0; i < buf_.nlines(); ++i) {
+      if (buf_.line(i).find(pat) != std::string::npos) return static_cast<int>(i + 1);
+    }
+    return 0;
+  }
+  std::ifstream in(path);
+  if (!in) return 0;
+  std::string line;
+  int n = 0;
+  while (std::getline(in, line)) {
+    ++n;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.find(pat) != std::string::npos) return n;
+  }
+  return 0;
+}
+
+bool Editor::jump_tag() {
+  std::string name = ident_at_cursor();
+  if (name.empty()) {
+    msg_ = "no identifier";
+    return true;
+  }
+  if (tags_.empty() && !tags_.load()) {
+    msg_ = tags_.error().empty() ? "no tags file" : tags_.error();
+    return true;
+  }
+  auto hits = tags_.find(name);
+  if (hits.empty()) {
+    tags_.clear();
+    if (!tags_.load()) {
+      msg_ = "tag not found: " + name;
+      return true;
+    }
+    hits = tags_.find(name);
+  }
+  if (hits.empty()) {
+    msg_ = "tag not found: " + name;
+    return true;
+  }
+  if (hits.size() > 1) {
+    open_tag_hits(name, hits);
+    return true;
+  }
+  apply_tag(hits[0]);
+  return true;
+}
+
+void Editor::apply_tag(const TagHit& h) {
+  int line = h.line;
+  if (line <= 0) line = line_of_pattern(h.path, h.pattern);
+  if (buf_.dirty() && buf_.path() != h.path) {
+    msg_ = "no write since last change";
+    return;
+  }
+  jumps_.push_back({buf_.path(), row_, col_});
+  if (buf_.path() != h.path) {
+    if (!open(h.path)) {
+      jumps_.pop_back();
+      msg_ = "cannot open " + h.path;
+      return;
+    }
+  }
+  if (line > 0) {
+    size_t n = buf_.nlines();
+    if (n == 0) n = 1;
+    size_t dest = static_cast<size_t>(line);
+    if (dest < 1) dest = 1;
+    if (dest > n) dest = n;
+    row_ = dest - 1;
+  } else {
+    row_ = 0;
+  }
+  col_ = 0;
+  const std::string& ln = buf_.line(row_);
+  auto pos = ln.find(h.name);
+  if (pos != std::string::npos) col_ = pos;
+  size_t len = h.name.empty() ? ln.size() : h.name.size();
+  set_jump_hl(row_, col_, len);
+  center_on_row();
+  set_curswant();
+}
+
+void Editor::open_tag_hits(const std::string& name, const std::vector<TagHit>& hits) {
+  std::vector<FindHit> fh;
+  fh.reserve(hits.size());
+  for (const auto& t : hits) {
+    FindHit h;
+    h.kind = FindHit::Word;
+    h.path = t.path;
+    int line = t.line;
+    if (line <= 0) line = line_of_pattern(t.path, t.pattern);
+    h.line = line;
+    auto sl = t.path.find_last_of('/');
+    std::string base = sl == std::string::npos ? t.path : t.path.substr(sl + 1);
+    h.label = base;
+    if (line > 0) h.label += ":" + std::to_string(line);
+    h.col = 0;
+    h.len = static_cast<int>(t.name.size());
+    fh.push_back(std::move(h));
+  }
+  finder_.open_tags(name, std::move(fh));
+  find_sel_ = 0;
+  find_top_ = 0;
+  mode_ = Mode::Find;
+}
+
+bool Editor::jump_back() {
+  if (jumps_.empty()) {
+    msg_ = "tag stack empty";
+    return true;
+  }
+  Jump j = jumps_.back();
+  jumps_.pop_back();
+  if (buf_.dirty() && buf_.path() != j.path) {
+    jumps_.push_back(j);
+    msg_ = "no write since last change";
+    return true;
+  }
+  if (!j.path.empty() && buf_.path() != j.path) {
+    if (!open(j.path)) {
+      msg_ = "cannot open";
+      return true;
+    }
+  }
+  row_ = j.row;
+  col_ = j.col;
+  set_curswant();
+  return true;
+}
+
+void Editor::open_diff() {
+  space_pending_ = false;
+  if (!diff_.open()) {
+    msg_ = diff_.error().empty() ? "no changes" : diff_.error();
+    return;
+  }
+  diff_.load_path(buf_.path(), buf_.lines());
+  diff_top_ = diff_.first_change();
+  diff_left_ = 0;
+  diff_file_top_ = 0;
+  mode_ = Mode::Diff;
+}
+
+void Editor::draw_diff() {
+  if (mode_ != Mode::Diff) return;
+  Box list, left, right;
+  diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
+  const Rgb border = kTheme.accent;
+  const Rgb bg = kTheme.bg_dark;
+  constexpr int kPad = 1;
+  const Rgb del_bg = {48, 22, 24};
+  const Rgb add_bg = {22, 42, 30};
+
+  auto pane_bg = [&](DiffRow::Kind k) {
+    if (k == DiffRow::Del) return del_bg;
+    if (k == DiffRow::Add) return add_bg;
+    return bg;
+  };
+  auto pane_fg = [&](DiffRow::Kind k) {
+    if (k == DiffRow::Del) return kTheme.error;
+    if (k == DiffRow::Add) return kTheme.success;
+    if (k == DiffRow::Gap) return kTheme.gray_dim;
+    return kTheme.text_secondary;
+  };
+
+  if (list.w >= 6 && list.h >= 3) {
+    draw_box_frame(term_, list, " FILES ", border, bg);
+    const int tx = list.x + 1 + kPad;
+    const int inner_w = list.w - 2 - kPad;
+    const int inner_h = list.h - 2;
+    size_t sel = diff_.sel();
+    if (sel < static_cast<size_t>(diff_file_top_)) diff_file_top_ = static_cast<int>(sel);
+    if (static_cast<int>(sel) >= diff_file_top_ + inner_h)
+      diff_file_top_ = static_cast<int>(sel) - inner_h + 1;
+    if (diff_file_top_ < 0) diff_file_top_ = 0;
+    for (int i = 0; i < inner_h; ++i) {
+      size_t idx = static_cast<size_t>(diff_file_top_ + i);
+      int y = list.y + 1 + i;
+      bool here = idx == sel && idx < diff_.size();
+      Rgb row_bg = bg;
+      if (idx >= diff_.size()) continue;
+      const DiffFile& f = diff_.file(idx);
+      char mark = f.status;
+      std::string name = f.path;
+      auto sl = name.find_last_of('/');
+      if (sl != std::string::npos) name = name.substr(sl + 1);
+      std::string line = std::string(1, mark) + " " + name;
+      Rgb fg = mark == 'D' ? kTheme.error : mark == 'A' ? kTheme.success : kTheme.text_secondary;
+      if (here) {
+        fg = kTheme.text_primary;
+        draw_sel_chip(term_, y, tx, inner_w, line, fg, row_bg);
+      } else {
+        clip_put(term_, y, tx, inner_w, line, fg, row_bg, false);
+      }
+    }
+  }
+
+  const std::vector<DiffRow>& rows = diff_.rows();
+  int inner_h = std::min(left.h, right.h) - 2;
+  if (inner_h < 1) inner_h = 1;
+  int max_top = static_cast<int>(rows.size()) - inner_h;
+  if (max_top < 0) max_top = 0;
+  if (diff_top_ > max_top) diff_top_ = max_top;
+  if (diff_top_ < 0) diff_top_ = 0;
+
+  auto draw_pane = [&](Box b, bool is_left, const char* title) {
+    if (b.w < 8 || b.h < 3) return;
+    draw_box_frame(term_, b, title, border, bg);
+    const int tx = b.x + 1;
+    const int inner_w = b.w - 2;
+    const int h = b.h - 2;
+    for (int i = 0; i < h; ++i) {
+      int y = b.y + 1 + i;
+      size_t idx = static_cast<size_t>(diff_top_ + i);
+      if (idx >= rows.size()) continue;
+      const DiffRow& r = rows[idx];
+      DiffRow::Kind kind = is_left ? r.left_kind : r.right_kind;
+      int no = is_left ? r.left_no : r.right_no;
+      const std::string& text = is_left ? r.left : r.right;
+      Rgb row_bg = pane_bg(kind);
+      Rgb row_fg = pane_fg(kind);
+      if (inner_w > 0) term_.fill_row(y, tx, inner_w, row_bg);
+      char num[12];
+      if (no > 0)
+        std::snprintf(num, sizeof(num), "%4d", no);
+      else
+        std::snprintf(num, sizeof(num), "    ");
+      std::string mark = " ";
+      if (kind == DiffRow::Del) mark = "-";
+      else if (kind == DiffRow::Add)
+        mark = "+";
+      else if (kind == DiffRow::Gap)
+        mark = " ";
+      std::string line = std::string(num) + mark;
+      int skip = diff_left_;
+      if (skip < static_cast<int>(text.size()))
+        line += text.substr(static_cast<size_t>(skip));
+      clip_put(term_, y, tx, inner_w, line, row_fg, row_bg, false);
+    }
+  };
+
+  draw_pane(left, true, " ORIGIN ");
+  draw_pane(right, false, " MODIFIED ");
+}
+
+bool Editor::handle_diff_mouse() {
+  Term::Mouse m;
+  if (!term_.last_mouse(&m)) return true;
+  Box list, left, right;
+  diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
+  auto in_box = [&](const Box& b) {
+    return m.x >= b.x && m.x < b.x + b.w && m.y >= b.y && m.y < b.y + b.h;
+  };
+  bool wheel_up = m.button == 64;
+  bool wheel_dn = m.button == 65;
+  if (wheel_up || wheel_dn) {
+    if (in_box(list)) {
+      if (wheel_up) {
+        if (diff_.sel() > 0) {
+          diff_.select(diff_.sel() - 1);
+          diff_top_ = diff_.first_change();
+          diff_left_ = 0;
+        }
+      } else if (!diff_.empty() && diff_.sel() + 1 < diff_.size()) {
+        diff_.select(diff_.sel() + 1);
+        diff_top_ = diff_.first_change();
+        diff_left_ = 0;
+      }
+      return true;
+    }
+    if (in_box(left) || in_box(right)) {
+      if (m.shift) {
+        if (wheel_up) {
+          if (diff_left_ > 0) --diff_left_;
+        } else {
+          ++diff_left_;
+        }
+      } else if (wheel_up) {
+        if (diff_top_ > 0) --diff_top_;
+      } else {
+        ++diff_top_;
+      }
+    }
+    return true;
+  }
+  return true;
+}
+
+bool Editor::handle_diff(int k) {
+  if (k == Term::kKeyMouse) return handle_diff_mouse();
+  if (k == Term::kKeyEsc || k == 'q') {
+    diff_.close();
+    mode_ = Mode::Normal;
+    restore_splash_if_empty();
+    return true;
+  }
+  if (k == Term::kKeyDown || k == 'j') {
+    ++diff_top_;
+    return true;
+  }
+  if (k == Term::kKeyUp || k == 'k') {
+    if (diff_top_ > 0) --diff_top_;
+    return true;
+  }
+  if (k == Term::kKeyPgDn || k == Term::kKeyCtrlD) {
+    diff_top_ += 16;
+    return true;
+  }
+  if (k == Term::kKeyPgUp || k == Term::kKeyCtrlU) {
+    diff_top_ -= 16;
+    if (diff_top_ < 0) diff_top_ = 0;
+    return true;
+  }
+  if (k == Term::kKeyRight || k == 'l') {
+    ++diff_left_;
+    return true;
+  }
+  if (k == Term::kKeyLeft || k == 'h') {
+    if (diff_left_ > 0) --diff_left_;
+    return true;
+  }
+  if (k == 'n' || k == 'N' || k == Term::kKeyTab) {
+    if (!diff_.empty() && diff_.sel() + 1 < diff_.size()) {
+      diff_.select(diff_.sel() + 1);
+      diff_top_ = diff_.first_change();
+      diff_left_ = 0;
+    }
+    return true;
+  }
+  if (k == 'p' || k == 'P') {
+    if (diff_.sel() > 0) {
+      diff_.select(diff_.sel() - 1);
+      diff_top_ = diff_.first_change();
+      diff_left_ = 0;
+    }
+    return true;
+  }
+  if (k == Term::kKeyEnter) {
+    if (!diff_.empty()) {
+      const DiffFile& f = diff_.file(diff_.sel());
+      if (f.status != 'D') {
+        if (buf_.dirty() && buf_.path() != f.path) {
+          msg_ = "no write since last change";
+          return true;
+        }
+        open(f.path);
+        row_ = col_ = 0;
+        top_ = left_ = 0;
+      }
+    }
+    diff_.close();
+    mode_ = Mode::Normal;
+    return true;
+  }
+  return true;
+}
+
 bool Editor::quit_if_ok() {
+  if (split_ && other_live_) {
+    if (buf_.dirty()) {
+      msg_ = "no write since last change (:q! to close)";
+      return true;
+    }
+    swap_with_other();
+    split_ = false;
+    other_live_ = false;
+    pane_ = 0;
+    wrap_w_ = -1;
+    return true;
+  }
+  stash_buf();
+  bool others = false;
+  for (const auto& s : bufs_) {
+    if (buf_.path().empty() || s.buf.path() != buf_.path()) {
+      others = true;
+      break;
+    }
+  }
+  if (others) return close_buf(false);
   if (buf_.dirty()) {
     msg_ = "no write since last change (:q! to quit)";
     return true;
@@ -2022,29 +4367,40 @@ bool Editor::quit_if_ok() {
   return true;
 }
 
-void Editor::set_curswant() { curswant_ = display_width(buf_.line(row_), col_); }
+void Editor::set_curswant() {
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  curswant_ = xoff;
+}
 
 void Editor::move_left() {
   if (col_ > 0) col_ = utf8_prev(buf_.line(row_), col_);
+  else if (row_ > 0) {
+    row_ -= 1;
+    col_ = buf_.line(row_).size();
+  }
   set_curswant();
 }
 
 void Editor::move_right() {
   const std::string& ln = buf_.line(row_);
   if (col_ < ln.size()) col_ = utf8_next(ln, col_);
+  else if (row_ + 1 < buf_.nlines()) {
+    row_ += 1;
+    col_ = 0;
+  }
   set_curswant();
 }
 
 void Editor::move_up() {
-  if (row_ > 0) {
-    row_ -= 1;
-    col_ = byte_at_width(buf_.line(row_), curswant_);
-  }
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  if (vis <= 0) return;
+  pos_from_vis(vis - 1, curswant_, &row_, &col_);
 }
 
 void Editor::move_down() {
-  if (row_ + 1 < buf_.nlines()) {
-    row_ += 1;
-    col_ = byte_at_width(buf_.line(row_), curswant_);
-  }
+  int vis = 0, xoff = 0;
+  vis_at(row_, col_, &vis, &xoff);
+  pos_from_vis(vis + 1, curswant_, &row_, &col_);
 }

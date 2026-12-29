@@ -11,14 +11,17 @@ struct FindHit {
   std::string preview;
   int line = 0;  // 1-based; 0 for file rows
   int col = 0;   // byte offset on that line
+  int len = 0;   // match length in bytes; 0 = whole line
 };
 
 class Finder {
  public:
-  enum class Mode { Files, Words, Buffer };
+  enum class Mode { Files, Words, Buffer, Tags, Bufs, Outline, Complete };
 
   void open(const std::string& root, Mode mode);
   void open_buffer(const std::string& path, const std::vector<std::string>& lines);
+  void open_tags(const std::string& query, std::vector<FindHit> hits);
+  void open_hits(Mode mode, std::vector<FindHit> hits);
   void set_query(const std::string& q);
   Mode mode() const { return mode_; }
   const std::string& query() const { return query_; }

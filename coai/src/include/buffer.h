@@ -3,6 +3,7 @@
 #include "syntax.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -10,7 +11,7 @@ class Buffer {
  public:
   Buffer();
 
-  bool load(const std::string& path);
+  bool load(const std::string& path, bool hex = false);
   bool save();
   bool save_as(const std::string& path);
 
@@ -18,6 +19,7 @@ class Buffer {
   const std::string& filetype() const { return ft_; }
   bool dirty() const { return dirty_; }
   bool binary() const { return binary_; }
+  uint64_t rev() const { return rev_; }
   size_t nlines() const { return lines_.size(); }
   const std::string& line(size_t i) const { return lines_[i]; }
   const std::vector<std::string>& lines() const { return lines_; }
@@ -33,6 +35,7 @@ class Buffer {
   void new_file(const std::string& path);
   void set_path(const std::string& path);
   void set_line(size_t i, std::string s);
+  void replace_all(std::vector<std::string> lines, bool dirty);
 
  private:
   void detect();
@@ -43,6 +46,7 @@ class Buffer {
   std::vector<std::string> lines_;
   bool dirty_ = false;
   bool binary_ = false;
+  uint64_t rev_ = 0;
   bool syn_on_ = false;
   mutable std::vector<int> syn_state_;  // start-of-line state, size nlines+1
   mutable std::vector<Syn> syn_tok_;

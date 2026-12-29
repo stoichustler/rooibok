@@ -29,9 +29,12 @@ class Term {
   void put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse = false);
   void put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reverse = false);
   void fill_row(int y, int x, int n, Rgb bg);
+  void dim();  // grey the current frame (popup backdrop)
   void cursor(int y, int x);
+  void hide_cursor();
   void present();
-  void copy_clipboard(const std::string& text);  // OSC 52, no wait
+  void copy_clipboard(const std::string& text);  // OSC 52 + local clipboard
+  std::string paste_clipboard();  // local tools, then OSC 52 query, then last copy
   void mouse_tracking(bool on);
   static void emergency_leave();  // restore tty from a crash handler
 
@@ -63,11 +66,14 @@ class Term {
   static constexpr int kKeyPgUp = 0x1006;
   static constexpr int kKeyPgDn = 0x1007;
   static constexpr int kKeyDel = 0x1008;
+  static constexpr int kKeyCtrlC = 0x03;
   static constexpr int kKeyCtrlD = 0x04;
   static constexpr int kKeyCtrlU = 0x15;
+  static constexpr int kKeyCtrlV = 0x16;
   static constexpr int kKeyCtrlW = 0x17;
   static constexpr int kKeyCtrlN = 0x0e;
   static constexpr int kKeyCtrlP = 0x10;
+  static constexpr int kKeyCtrlR = 0x12;
   static constexpr int kKeyMouse = 0x2000;
 
  private:
@@ -85,8 +91,15 @@ class Term {
   bool first_ = true;
   int cy_ = 0;
   int cx_ = 0;
+  bool cursor_on_ = true;
   Mouse mouse_{};
   bool have_mouse_ = false;
   int unread_ = 0;
   bool have_unread_ = false;
+  std::string clip_;
+  std::string unread_seq_;
+  size_t unread_i_ = 0;
+
+  int read_byte(int timeout_ms);
+  std::string osc52_query();
 };

@@ -21,6 +21,7 @@ enum class Syn : uint8_t {
 };
 
 Rgb syn_color(Syn s);
+extern const char* const kCommonKw[];
 
 // Vim-like: only the line-start state is kept. tok may be null (state walk).
 int highlight_line(const std::string& ft, const std::string& line, int state,

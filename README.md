@@ -63,7 +63,7 @@ Refer to [rooibok.md](src/rooibok/notes/rooibok.md) for the note index and readi
 
 ---
 
-- [x] coai - re-implemented VIM
+- [x] [coai](coai/README.md) - re-implemented VIM
 
 ---
 

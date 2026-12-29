@@ -24,6 +24,7 @@ class Tree {
   void toggle(size_t i);
   void reload_dir(const std::string& dir);
   int index_of(const std::string& path) const;
+  int reveal(const std::string& path);
   bool empty() const { return rows_.empty(); }
   size_t size() const { return rows_.size(); }
   const TreeRow& row(size_t i) const { return rows_[i]; }

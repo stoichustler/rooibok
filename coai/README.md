@@ -30,35 +30,52 @@ COAI_DEBUG=1 ./coai
 
 | Key | Action |
 |-----|--------|
-| `hjkl` / arrows | move (up/down keep the preferred column, like Vim) |
+| `hjkl` / arrows | move (up/down keep the preferred column, like Vim; wrapped visual lines) |
+| wrap | soft wrap at the window, word breaks, hanging indent. Markdown: lists/quotes/headings hang; CJK wraps per character; fences stay code |
 | (always on) | absolute line numbers in the left gutter |
 | syntax | C / C++ / Rust / Markdown, plus a common highlighter for other files |
-| footer | clock on the right; Grok-style running accent bar underneath (no shortcut hints) |
+| footer | nerd-font mode/file icons; clock + RSS on the right; Grok-style running accent bar underneath |
 | mouse | click to move, drag to select, wheel to scroll |
+| `Ctrl-c` / `Ctrl-v` | copy / paste selection via the system clipboard (file edit only) |
+| `y` / `c` / `d` / `p` | yank / change / delete / paste selection in the vim register (not the system clipboard) |
+| `u` / `Ctrl-r` | undo / redo (stack, not one step) |
+| `Tab` (insert) | complete from keywords + words in the buffer; else indent |
+| gutter | Zed-style git stripe: green add, amber change, red delete |
 | `i a I A o O` | insert |
 | `Esc` | normal |
 | `x` | delete char |
 | `0 $` | line start / end |
+| `gg` / `G` | top / bottom of file (Vim). `Space` `g` is still tags |
+| `/` `n` `N` | search in the current buffer (case-sensitive), next, previous |
+| `Space` `h` | short coai manual (`Esc` / `q` close). `:ls` is still the buffer list |
+| tabs | open files as a bar on row 0. Click a tab to switch. Dirty files show `·` |
+| tomato | top-right: 45 min work, then 5 min idle, looping from start |
+| `:bd` / `:bd!` | close current buffer (keep others). `!` discards dirty |
+| `:vs` / `Space` `v` | vertical split of the current file. `Space` `w` other pane |
+| `:q` / `:q!` | close this split, else this tab; last tab quits. `!` discards dirty |
+| `:qa` / `:qa!` | quit all splits and tabs |
+| `Space` `o` | outline (ctags symbols in this file). MATCHES + PREVIEW |
+| `Tab` (insert, several hits) | COMPLETE popup; `Enter` inserts, `Esc` cancel |
+| `10j` `3x` `5G` | counts on motions / `x` / `G` |
+| `dw` `diw` `cw` `ciw` `dd` | word / inner-word / line operators |
 | `Ctrl-d` / `Ctrl-u` | half page |
-| `:` | one-line command popup (`:w` `:q` `:q!` `:wq` `:e file` `:w file`) |
+| `:` | one-line command popup (`:w` `:q` `:q!` `:wq` `:e file` `:w file` `:google` `:linux`) |
+| `:google` / `:linux` | indent style (google is default). Changes tab width, guides, and Tab/Enter — does not rewrite the file |
 | `:42` / `:$` | jump to line 42 / last line |
 | `:%s/aaa/bbb/g` | replace in current file — preview, `y` apply / `n` abort |
 | `:%s/aaa/bbb/p` | same across project files (`g` = all hits on a line) |
-| `Space` `E` | neo-tree-style file tree (guides, icons, current-file marker). `j`/`k` move, `Enter` open. `a` add (`name/` for a dir). `m` rename. `y r` / `y a` yank. Mouse: click, wheel, drag pan |
+| `Space` `E` | file tree. `Enter`/double-click open as text, `t` tab, `s` split, `h` hex (xxd). `a` add / `m` rename on the row. `y r` / `y a` yank |
 | `Space` `p` | find files by path (fuzzy). Query + file list + preview. Arrows/`Ctrl-n`/`Ctrl-p` move, `Enter` open, `Esc` close |
-| `Space` `f` | find words in files. Same three popups; list is `path:line` hits. `Enter` jumps to the match |
-| `Space` `l` | find all matches of the query in the current buffer. Same popups; `Enter` jumps to the line |
+| `Space` `f` | find words in files (case-sensitive). List is `path:line`. `Enter` jumps to the match |
+| `Space` `l` | find in the current buffer (case-sensitive). `Enter` jumps to the line |
 | `Space` `t` | built-in terminal popup (`$SHELL`). Native mouse copy/paste. PgUp/PgDn scroll. Type `exit` to close |
 | `Space` `k` | agent: respond + prompt on the right. `Enter` send, `Esc` close. Mouse-drag in respond copies (no toast) |
+| `Space` `j` | Gerrit-style git diff: file list + original (HEAD) vs modified. `j`/`k` scroll, `n`/`p` next/prev file, `Enter` open, `Esc` close |
+| `Space` `g` | ctags jump to definition. One hit jumps; several open MATCHES + PREVIEW (`Enter` jump, `Esc` close) |
+| `Space` `b` | jump back (tag stack) |
 
 Agent talks to Grok. Defaults: `https://api.x.ai/v1`, model `grok-4.6`. Auth: `XAI_API_KEY` / `COAI_API_KEY`, or `~/.grok/config.toml`. Override with `COAI_BASE_URL` / `COAI_MODEL`.
 
-## Checklist
+---
 
-- [x] phase 0: open / insert / save / quit on GrokNight canvas
-- [ ] VIM alike workspace
-  - [ ] worktree (cwd file tree)
-  - [ ] quick motion
-  - [ ] GrokNight chrome (padding, accent, footer) — started
-  - [ ] all built into one, with no config files
-- [x] popup agent window (`Space` `k`)
+EVERYDAY'S A HUSTLE
