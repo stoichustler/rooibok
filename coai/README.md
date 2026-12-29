@@ -1,4 +1,4 @@
-# coai
+# Collabrate with AI
 
 Vim-like terminal editor with a Grok-style TUI and a popup agent.
 
@@ -33,10 +33,10 @@ COAI_DEBUG=1 ./coai
 | `hjkl` / arrows | move (up/down keep the preferred column, like Vim; wrapped visual lines) |
 | wrap | soft wrap at the window, word breaks, hanging indent. Markdown: lists/quotes/headings hang; CJK wraps per character; fences stay code |
 | (always on) | absolute line numbers in the left gutter |
-| syntax | C / C++ / Rust / Markdown, plus a common highlighter for other files |
-| footer | nerd-font mode/file icons; clock + RSS on the right; Grok-style running accent bar underneath |
+| syntax | C / C++ / Rust / Markdown, plus a common highlighter for other files. C/C++/Rust: Enter indents after `{([`, pairs `()[]{}""`, `gc` comments the line or selection |
+| footer | nerd-font mode/file icons; indent (`Tab-8` / `Space-2` / `Space-4`); clock + RSS on the right; Grok-style running accent bar underneath |
 | mouse | click to move, drag to select, wheel to scroll |
-| `Ctrl-c` / `Ctrl-v` | copy / paste selection via the system clipboard (file edit only) |
+| `Ctrl-c` / `Ctrl-v` | copy / paste selection: OSC 52 over SSH, local clipboard on the host. Same path as Space+E yank |
 | `y` / `c` / `d` / `p` | yank / change / delete / paste selection in the vim register (not the system clipboard) |
 | `u` / `Ctrl-r` | undo / redo (stack, not one step) |
 | `Tab` (insert) | complete from keywords + words in the buffer; else indent |
@@ -60,7 +60,7 @@ COAI_DEBUG=1 ./coai
 | `dw` `diw` `cw` `ciw` `dd` | word / inner-word / line operators |
 | `Ctrl-d` / `Ctrl-u` | half page |
 | `:` | one-line command popup (`:w` `:q` `:q!` `:wq` `:e file` `:w file` `:google` `:linux`) |
-| `:google` / `:linux` | indent style (google is default). Changes tab width, guides, and Tab/Enter — does not rewrite the file |
+| indent | auto from the file (Zed-style). A modeline can override. `.editorconfig` only if the file has no indent. Shown in the footer. `:google` / `:linux` override (does not rewrite the file) |
 | `:42` / `:$` | jump to line 42 / last line |
 | `:%s/aaa/bbb/g` | replace in current file — preview, `y` apply / `n` abort |
 | `:%s/aaa/bbb/p` | same across project files (`g` = all hits on a line) |

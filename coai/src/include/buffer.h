@@ -1,5 +1,6 @@
 #pragma once
 
+#include "indent.h"
 #include "syntax.h"
 
 #include <cstddef>
@@ -17,6 +18,8 @@ class Buffer {
 
   const std::string& path() const { return path_; }
   const std::string& filetype() const { return ft_; }
+  const IndentStyle& indent() const { return indent_; }
+  void set_indent(IndentStyle s) { indent_ = s; }
   bool dirty() const { return dirty_; }
   bool binary() const { return binary_; }
   uint64_t rev() const { return rev_; }
@@ -43,6 +46,7 @@ class Buffer {
 
   std::string path_;
   std::string ft_;
+  IndentStyle indent_;
   std::vector<std::string> lines_;
   bool dirty_ = false;
   bool binary_ = false;

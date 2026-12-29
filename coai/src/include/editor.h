@@ -46,6 +46,7 @@ class Editor {
   bool handle_tree(int k);
   bool handle_tree_input(int k);
   bool handle_find(int k);
+  bool handle_find_mouse();
   bool handle_shell(int k);
   bool handle_agent(int k);
   bool handle_agent_mouse();
@@ -120,12 +121,23 @@ class Editor {
   void swap_with_other();
   int disp_col(const std::string& s, size_t byte_i) const;
   size_t byte_col(const std::string& s, int width) const;
+  int tabstop() const;
+  int shiftwidth() const;
   int line_indent(const std::string& s) const;
   int active_indent() const;
   void set_indent(int w);
   void insert_indent_unit();
   void apply_auto_indent(const std::string& lead);
   bool outdent_backspace();
+  std::string indent_unit() const;
+  std::string code_lead(const std::string& s) const;
+  bool code_line_opens(const std::string& s) const;
+  bool code_line_closes(const std::string& s) const;
+  std::string next_code_indent(const std::string& prev) const;
+  bool insert_newline();
+  bool insert_pair(char32_t k);
+  bool skip_close(char32_t k);
+  bool toggle_comment();
   bool do_command(const std::string& cmd);
   void ask_save_name(bool quit);
   bool commit_save_name();
@@ -137,6 +149,7 @@ class Editor {
   bool handle_help(int k);
   void open_help();
   bool handle_diff_mouse();
+  bool open_diff_file();
   void open_diff();
   std::string ident_at_cursor() const;
   int line_of_pattern(const std::string& path, const std::string& pat) const;
@@ -230,11 +243,17 @@ class Editor {
   bool subst_project_ = false;
   std::vector<SubstHit> subst_hits_;
   int subst_top_ = 0;
-  int indent_w_ = 2;  // 2 google, 8 linux
+
   DiffView diff_;
   int diff_top_ = 0;
   int diff_left_ = 0;
   int diff_file_top_ = 0;
+  int diff_sel_a_ = -1;
+  int diff_sel_b_ = -1;
+  bool diff_drag_ = false;
+  bool diff_drag_left_ = true;
+  size_t diff_click_idx_ = static_cast<size_t>(-1);
+  timespec diff_click_ts_{};
   Tags tags_;
   struct Jump {
     std::string path;

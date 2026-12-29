@@ -16,12 +16,18 @@ enum class Syn : uint8_t {
   Punct,
   Ident,
   Preproc,
+  Disabled,
   Heading,
   Code,
 };
 
 Rgb syn_color(Syn s);
 extern const char* const kCommonKw[];
+extern const char* const kCKw[];
+extern const char* const kCTy[];
+extern const char* const kRsKw[];
+extern const char* const kRsTy[];
+bool is_code_ft(const std::string& ft);
 
 // Vim-like: only the line-start state is kept. tok may be null (state walk).
 int highlight_line(const std::string& ft, const std::string& line, int state,

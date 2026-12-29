@@ -35,6 +35,7 @@ class Term {
   void present();
   void copy_clipboard(const std::string& text);  // OSC 52 + local clipboard
   std::string paste_clipboard();  // local tools, then OSC 52 query, then last copy
+  const std::string& last_paste() const { return paste_; }
   void mouse_tracking(bool on);
   static void emergency_leave();  // restore tty from a crash handler
 
@@ -75,6 +76,7 @@ class Term {
   static constexpr int kKeyCtrlP = 0x10;
   static constexpr int kKeyCtrlR = 0x12;
   static constexpr int kKeyMouse = 0x2000;
+  static constexpr int kKeyPaste = 0x2001;
 
  private:
   void enter();
@@ -97,9 +99,12 @@ class Term {
   int unread_ = 0;
   bool have_unread_ = false;
   std::string clip_;
+  std::string paste_;
   std::string unread_seq_;
   size_t unread_i_ = 0;
 
   int read_byte(int timeout_ms);
+  int read_bracketed_paste();
   std::string osc52_query();
+  static bool local_display();
 };

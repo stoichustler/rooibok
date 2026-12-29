@@ -33,7 +33,7 @@ class Finder {
   void collect(const std::string& root);
 
  private:
-  void walk(const std::string& dir, int depth);
+  void walk(const std::string& dir);
   void search();
   static bool skip_dir(const std::string& name);
   static int fuzzy(const std::string& hay, const std::string& needle);

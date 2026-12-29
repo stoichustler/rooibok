@@ -12,6 +12,7 @@ struct Theme {
   Rgb bg_light;
   Rgb bg_dark;
   Rgb bg_raised;
+  Rgb bg_sel;
   Rgb accent;
   Rgb text_primary;
   Rgb text_secondary;

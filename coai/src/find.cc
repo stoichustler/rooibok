@@ -11,9 +11,6 @@
 
 namespace {
 
-constexpr int kMaxFiles = 2000;
-constexpr int kMaxDepth = 12;
-constexpr int kMaxFileHits = 40;
 constexpr int kMaxWordHits = 80;
 constexpr long kMaxRead = 256 * 1024;
 
@@ -73,8 +70,7 @@ int Finder::fuzzy(const std::string& hay, const std::string& needle) {
   return score;
 }
 
-void Finder::walk(const std::string& dir, int depth) {
-  if (depth > kMaxDepth || static_cast<int>(files_.size()) >= kMaxFiles) return;
+void Finder::walk(const std::string& dir) {
   DIR* d = opendir(dir.c_str());
   if (!d) return;
   std::vector<std::string> sub;
@@ -84,20 +80,21 @@ void Finder::walk(const std::string& dir, int depth) {
     std::string name = e->d_name;
     std::string path = join(dir, name);
     struct stat st {};
-    if (stat(path.c_str(), &st) != 0) continue;
+    if (lstat(path.c_str(), &st) != 0) continue;
+    if (S_ISLNK(st.st_mode)) {
+      struct stat tgt {};
+      if (stat(path.c_str(), &tgt) == 0 && S_ISREG(tgt.st_mode)) files_.push_back(path);
+      continue;
+    }
     if (S_ISDIR(st.st_mode)) {
       if (!skip_dir(name)) sub.push_back(path);
     } else if (S_ISREG(st.st_mode)) {
       files_.push_back(path);
-      if (static_cast<int>(files_.size()) >= kMaxFiles) break;
     }
   }
   closedir(d);
   std::sort(sub.begin(), sub.end());
-  for (const auto& p : sub) {
-    if (static_cast<int>(files_.size()) >= kMaxFiles) break;
-    walk(p, depth + 1);
-  }
+  for (const auto& p : sub) walk(p);
 }
 
 void Finder::collect(const std::string& root) {
@@ -107,7 +104,7 @@ void Finder::collect(const std::string& root) {
     root_ = getcwd(cwd, sizeof(cwd)) ? cwd : ".";
   }
   files_.clear();
-  walk(root_, 0);
+  walk(root_);
 }
 
 void Finder::open(const std::string& root, Mode mode) {
@@ -120,7 +117,7 @@ void Finder::open(const std::string& root, Mode mode) {
   files_.clear();
   buf_lines_.clear();
   buf_path_.clear();
-  walk(root_, 0);
+  walk(root_);
   std::sort(files_.begin(), files_.end());
   query_.clear();
   search();
@@ -199,7 +196,6 @@ void Finder::search() {
       if (a.score != b.score) return a.score > b.score;
       return a.hit.label.size() < b.hit.label.size();
     });
-    if (files.size() > static_cast<size_t>(kMaxFileHits)) files.resize(kMaxFileHits);
     for (auto& r : files) hits_.push_back(r.hit);
     return;
   }

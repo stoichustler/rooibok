@@ -649,9 +649,10 @@ const HelpItem kHelp[] = {
     {"󰍉", "/ n N", "search"},
     {"󰆍", "C-c C-v", "clipboard"},
     {"󰏪", "Tab", "complete"},
+    {"󰆉", "gc", "comment line / sel"},
     {"󰈞", ":w :q", "write / quit"},
-    {"", ":google", "2-space indent"},
-    {"", ":linux", "8-col tabs"},
+    {"", ":google", "2-space indent (override)"},
+    {"", ":linux", "8-col tabs (override)"},
     {"", "␣ e", "file tree"},
     {"󰈞", "␣ p", "find files"},
     {"󰍉", "␣ f", "words in files"},
@@ -1037,16 +1038,27 @@ int Editor::text_width() const {
   return w < 1 ? 1 : w;
 }
 
+int Editor::tabstop() const {
+  int ts = buf_.indent().tabstop;
+  return ts > 0 ? ts : 8;
+}
+
+int Editor::shiftwidth() const {
+  int sw = buf_.indent().shiftwidth;
+  return sw > 0 ? sw : tabstop();
+}
+
 int Editor::disp_col(const std::string& s, size_t byte_i) const {
-  return display_width(s, byte_i, indent_w_);
+  return display_width(s, byte_i, tabstop());
 }
 
 size_t Editor::byte_col(const std::string& s, int width) const {
-  return byte_at_width(s, width, indent_w_);
+  return byte_at_width(s, width, tabstop());
 }
 
 int Editor::cell_w(char32_t cp, int col) const {
-  if (cp == '\t' && indent_w_ > 0) return indent_w_ - (col % indent_w_);
+  int ts = tabstop();
+  if (cp == '\t' && ts > 0) return ts - (col % ts);
   return rune_width(cp);
 }
 
@@ -1118,8 +1130,9 @@ std::vector<Editor::WrapSeg> Editor::wrap_line(size_t row, int width) const {
       w += rw;
       i += n;
       bool brk = cp == U' ' || cp == U'\t';
-      if (!brk && buf_.syn_at(row, start) != Syn::Code) {
-        if (is_cjk_punct(cp) || is_cjk(cp)) brk = true;
+      if (!brk && (is_cjk_punct(cp) || is_cjk(cp)) &&
+          (buf_.filetype() != "markdown" || buf_.syn_at(row, start) != Syn::Code)) {
+        brk = true;
       }
       if (brk) {
         last_brk = i;
@@ -1146,11 +1159,11 @@ std::vector<Editor::WrapSeg> Editor::wrap_line(size_t row, int width) const {
 void Editor::wrap_refresh() const {
   int width = text_width();
   if (width < 1) width = 1;
-  if (wrap_w_ == width && wrap_indent_ == indent_w_ && wrap_rev_ == buf_.rev() &&
+  if (wrap_w_ == width && wrap_indent_ == tabstop() && wrap_rev_ == buf_.rev() &&
       wrap_off_.size() == buf_.nlines() + 1)
     return;
   wrap_w_ = width;
-  wrap_indent_ = indent_w_;
+  wrap_indent_ = tabstop();
   wrap_rev_ = buf_.rev();
   size_t n = buf_.nlines();
   wrap_ns_.assign(n, 1);
@@ -1261,7 +1274,8 @@ int Editor::vis_top_of(size_t row) const {
 }
 
 int Editor::line_indent(const std::string& s) const {
-  if (indent_w_ <= 0) return 0;
+  int ts = tabstop();
+  if (ts <= 0) return 0;
   int w = 0;
   size_t i = 0;
   while (i < s.size()) {
@@ -1272,7 +1286,6 @@ int Editor::line_indent(const std::string& s) const {
       continue;
     }
     if (c == '\t') {
-      int ts = indent_w_ > 0 ? indent_w_ : 8;
       w += ts - (w % ts);
       ++i;
       continue;
@@ -1284,7 +1297,18 @@ int Editor::line_indent(const std::string& s) const {
 
 void Editor::set_indent(int w) {
   if (w != 2 && w != 8) return;
-  indent_w_ = w;
+  IndentStyle s;
+  if (w == 8) {
+    s.tabstop = 8;
+    s.shiftwidth = 8;
+    s.expand = false;
+  } else {
+    s.tabstop = 2;
+    s.shiftwidth = 2;
+    s.expand = true;
+  }
+  buf_.set_indent(s);
+  wrap_w_ = -1;
   set_curswant();
   msg_ = w == 2 ? "google indent" : "linux indent";
 }
@@ -1296,11 +1320,12 @@ std::string indent_lead(const std::string& s) {
 }
 
 void Editor::insert_indent_unit() {
-  if (indent_w_ == 8) {
+  const IndentStyle& st = buf_.indent();
+  if (!st.expand) {
     buf_.insert(row_, col_, U'\t');
     col_ += 1;
   } else {
-    int n = indent_w_ > 0 ? indent_w_ : 2;
+    int n = shiftwidth();
     buf_.insert_str(row_, col_, std::string(static_cast<size_t>(n), ' '));
     col_ += static_cast<size_t>(n);
   }
@@ -1314,8 +1339,197 @@ void Editor::apply_auto_indent(const std::string& lead) {
   set_curswant();
 }
 
+std::string Editor::indent_unit() const {
+  const IndentStyle& st = buf_.indent();
+  if (!st.expand) return "\t";
+  int n = shiftwidth();
+  if (n < 1) n = 2;
+  return std::string(static_cast<size_t>(n), ' ');
+}
+
+std::string Editor::code_lead(const std::string& s) const {
+  size_t i = 0;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  if (i + 1 < s.size() && s[i] == '/' && s[i + 1] == '/') {
+    i += 2;
+    if (i < s.size() && s[i] == ' ') ++i;
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  }
+  return s.substr(0, i);
+}
+
+bool Editor::code_line_opens(const std::string& s) const {
+  size_t i = s.size();
+  while (i > 0 && (s[i - 1] == ' ' || s[i - 1] == '\t')) --i;
+  if (i == 0) return false;
+  char c = s[i - 1];
+  if (c == '{' || c == '(' || c == '[' || c == ':') return true;
+  if (buf_.filetype() != "rust") return false;
+  size_t a = 0;
+  while (a < i && (s[a] == ' ' || s[a] == '\t')) ++a;
+  auto word = [&](const char* w) {
+    size_t n = std::strlen(w);
+    return i - a >= n && s.compare(a, n, w) == 0 &&
+           (a + n == i || !std::isalnum(static_cast<unsigned char>(s[a + n])));
+  };
+  return word("else") || word("do");
+}
+
+bool Editor::code_line_closes(const std::string& s) const {
+  size_t i = 0;
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  if (i >= s.size()) return false;
+  char c = s[i];
+  if (c == '}' || c == ')' || c == ']') return true;
+  if (s.compare(i, 4, "else") == 0) return true;
+  if (s.compare(i, 4, "case") == 0 || s.compare(i, 7, "default") == 0) return true;
+  return false;
+}
+
+std::string Editor::next_code_indent(const std::string& prev) const {
+  std::string lead = code_lead(prev);
+  if (code_line_opens(prev)) lead += indent_unit();
+  return lead;
+}
+
+bool Editor::insert_newline() {
+  const std::string ln = buf_.line(row_);
+  bool code = is_code_ft(buf_.filetype());
+  std::string rest = col_ < ln.size() ? ln.substr(col_) : "";
+  std::string lead;
+  if (code && !rest.empty() && code_line_closes(rest))
+    lead = indent_lead(ln);
+  else if (code)
+    lead = next_code_indent(ln.substr(0, col_));
+  else
+    lead = indent_lead(ln);
+  bool split_braces = false;
+  if (code && col_ > 0 && col_ < ln.size()) {
+    char a = ln[col_ - 1];
+    char b = ln[col_];
+    split_braces = (a == '{' && b == '}') || (a == '(' && b == ')') || (a == '[' && b == ']');
+  }
+  buf_.split(row_, col_);
+  row_ += 1;
+  col_ = 0;
+  apply_auto_indent(lead);
+  if (split_braces) {
+    std::string closer = indent_lead(ln);
+    buf_.split(row_, col_);
+    row_ += 1;
+    col_ = 0;
+    apply_auto_indent(closer);
+    row_ -= 1;
+    col_ = lead.size();
+    set_curswant();
+  }
+  return true;
+}
+
+bool Editor::insert_pair(char32_t k) {
+  if (!is_code_ft(buf_.filetype())) return false;
+  if (col_ > 0) {
+    Syn s = buf_.syn_at(row_, col_ - 1);
+    if (s == Syn::Comment || s == Syn::String) return false;
+  }
+  const char* close = nullptr;
+  if (k == '(') close = ")";
+  else if (k == '[') close = "]";
+  else if (k == '{') close = "}";
+  else if (k == '"') close = "\"";
+  else if (k == '\'') {
+    if (buf_.filetype() == "rust") return false;
+    close = "'";
+  }
+  if (!close) return false;
+  const std::string& ln = buf_.line(row_);
+  if (col_ < ln.size()) {
+    unsigned char n = static_cast<unsigned char>(ln[col_]);
+    if (std::isalnum(n) || n == '_') return false;
+  }
+  if ((k == '"' || k == '\'') && col_ > 0) {
+    unsigned char p = static_cast<unsigned char>(ln[col_ - 1]);
+    if (std::isalnum(p) || p == '_') return false;
+  }
+  buf_.insert(row_, col_, k);
+  char enc[4];
+  col_ += utf8_encode(k, enc);
+  buf_.insert_str(row_, col_, close);
+  set_curswant();
+  return true;
+}
+
+bool Editor::skip_close(char32_t k) {
+  if (!is_code_ft(buf_.filetype())) return false;
+  if (k != ')' && k != ']' && k != '}' && k != '"' && k != '\'') return false;
+  const std::string& ln = buf_.line(row_);
+  if (col_ >= ln.size() || ln[col_] != static_cast<char>(k)) return false;
+  col_ += 1;
+  set_curswant();
+  return true;
+}
+
+bool Editor::toggle_comment() {
+  if (!is_code_ft(buf_.filetype()) && buf_.filetype() != "make") {
+    msg_ = "no comments";
+    return true;
+  }
+  snapshot();
+  size_t a = row_, b = row_;
+  if (sel_on_) {
+    size_t ac, bc;
+    sel_bounds(&a, &ac, &b, &bc);
+  }
+  bool all_cmt = true;
+  for (size_t r = a; r <= b && r < buf_.nlines(); ++r) {
+    const std::string& ln = buf_.line(r);
+    size_t i = 0;
+    while (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
+    if (i == ln.size()) continue;
+    if (!(i + 1 < ln.size() && ln[i] == '/' && ln[i + 1] == '/')) {
+      all_cmt = false;
+      break;
+    }
+  }
+  for (size_t r = a; r <= b && r < buf_.nlines(); ++r) {
+    std::string ln = buf_.line(r);
+    size_t i = 0;
+    while (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
+    if (i == ln.size()) continue;
+    if (all_cmt) {
+      if (i + 1 < ln.size() && ln[i] == '/' && ln[i + 1] == '/') {
+        size_t n = 2;
+        if (i + 2 < ln.size() && ln[i + 2] == ' ') n = 3;
+        ln.erase(i, n);
+        buf_.set_line(r, std::move(ln));
+      }
+    } else {
+      ln.insert(i, "// ");
+      buf_.set_line(r, std::move(ln));
+    }
+  }
+  if (sel_on_) {
+    if (all_cmt) {
+      if (sel_col_ >= 3) sel_col_ -= 3;
+      if (col_ >= 3) col_ -= 3;
+    } else {
+      sel_col_ += 3;
+      col_ += 3;
+    }
+  } else {
+    if (all_cmt) {
+      if (col_ >= 3) col_ -= 3;
+    } else {
+      col_ += 3;
+    }
+  }
+  set_curswant();
+  return true;
+}
+
 bool Editor::outdent_backspace() {
-  if (indent_w_ <= 0 || col_ == 0) return false;
+  int sw = shiftwidth();
+  if (sw <= 0 || col_ == 0) return false;
   const std::string& ln = buf_.line(row_);
   if (col_ > ln.size()) return false;
   for (size_t i = 0; i < col_; ++i) {
@@ -1327,7 +1541,7 @@ bool Editor::outdent_backspace() {
     return true;
   }
   int w = disp_col(ln, col_);
-  int dest = ((w - 1) / indent_w_) * indent_w_;
+  int dest = ((w - 1) / sw) * sw;
   if (dest < 0) dest = 0;
   while (col_ > 0 && disp_col(buf_.line(row_), col_) > dest) buf_.backspace(&row_, &col_);
   set_curswant();
@@ -1335,7 +1549,7 @@ bool Editor::outdent_backspace() {
 }
 
 int Editor::active_indent() const {
-  if (indent_w_ <= 0 || buf_.nlines() == 0) return 0;
+  if (shiftwidth() <= 0 || buf_.nlines() == 0) return 0;
   int cur = line_indent(buf_.line(row_));
   if (cur > 0) return cur;
   for (size_t r = row_; r + 1 < buf_.nlines(); ++r) {
@@ -1436,19 +1650,20 @@ void Editor::draw_buffer() {
         if (cx + rw > inner_w) break;
         bool hi = sel_covers(r, bi);
         bool word = !hi && hl_len_ > 0 && r == hl_row_ && bi >= hl_col_ && bi < hl_col_ + hl_len_;
-        Rgb bg = hi ? kTheme.bg_light : word ? match_bg()
-                                            : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
+        Rgb bg = hi ? kTheme.bg_sel : word ? match_bg()
+                                           : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
         Rgb fg = syn_color(buf_.syn_at(r, bi));
         char32_t draw = cp == '\t' ? U' ' : cp;
         bool ws = cp == ' ' || cp == '\t';
         for (int k = 0; k < rw && cx + k < inner_w; ++k) {
           int col = abs_x + k;
-          char32_t ch = k == 0 ? draw : 0;
+          char32_t ch = k == 0 ? draw : (cp == '\t' || cp == ' ' ? U' ' : 0);
           Rgb cell_fg = fg;
-          if (ws && indent_w_ > 0 && col < ind && col % indent_w_ == 0) {
+          int sw = shiftwidth();
+          if (ws && sw > 0 && col < ind && col % sw == 0) {
             ch = U'│';
-            cell_fg = (active > 0 && col + indent_w_ == active) ? kTheme.text_secondary
-                                                                : kTheme.gray_dim;
+            cell_fg = (active > 0 && col + sw == active) ? kTheme.text_secondary
+                                                         : kTheme.gray_dim;
           }
           term_.put(y, x0 + cx + k, ch, cell_fg, bg);
         }
@@ -1502,15 +1717,22 @@ void Editor::draw_footer() {
   const char* dirty = buf_.dirty() ? " " : "";
   const char* ft = "";
   if (!buf_.path().empty()) ft = file_icon(buf_.path(), false, false);
+  char indent[24];
+  if (buf_.indent().expand) {
+    std::snprintf(indent, sizeof(indent), "Space-%d", shiftwidth());
+  } else {
+    std::snprintf(indent, sizeof(indent), "Tab-%d", tabstop());
+  }
   char left[512];
   int line1 = static_cast<int>(row_) + 1;
   int col1 = disp_col(buf_.line(row_), col_) + 1;
   if (!buf_.path().empty()) {
     auto sl = buf_.path().find_last_of('/');
     const char* base = sl == std::string::npos ? buf_.path().c_str() : buf_.path().c_str() + sl + 1;
-    std::snprintf(left, sizeof(left), " %s%s  %s  %s  %d:%d", m, dirty, base, ft, line1, col1);
+    std::snprintf(left, sizeof(left), " %s%s  %s  %s  %d:%d  %s", m, dirty, base, ft, line1, col1,
+                  indent);
   } else {
-    std::snprintf(left, sizeof(left), " %s%s  %d:%d", m, dirty, line1, col1);
+    std::snprintf(left, sizeof(left), " %s%s  %d:%d  %s", m, dirty, line1, col1, indent);
   }
 
   std::string right;
@@ -1760,19 +1982,18 @@ void Editor::draw_find_popup() {
       if (!base.empty() && base[0] == '.') hidden = true;
       Rgb row_fg = hidden ? kTheme.gray_dim : kTheme.text_secondary;
       if (sel) row_fg = kTheme.text_primary;
-      bool word_list = finder_.mode() == Finder::Mode::Buffer || finder_.mode() == Finder::Mode::Words;
-      if (word_list && h.len > 0) {
+      bool word_in_label = finder_.mode() == Finder::Mode::Buffer && h.len > 0;
+      if (word_in_label) {
         size_t col = 0;
-        if (finder_.mode() == Finder::Mode::Buffer) {
-          size_t lead = 0;
-          while (lead < h.preview.size() && (h.preview[lead] == ' ' || h.preview[lead] == '\t'))
-            ++lead;
-          col = (static_cast<size_t>(h.col) >= lead) ? static_cast<size_t>(h.col) - lead : 0;
-          auto sp = line.find("  ");
-          if (sp != std::string::npos) col += sp + 2;
-        }
+        size_t lead = 0;
+        while (lead < h.preview.size() && (h.preview[lead] == ' ' || h.preview[lead] == '\t'))
+          ++lead;
+        col = (static_cast<size_t>(h.col) >= lead) ? static_cast<size_t>(h.col) - lead : 0;
+        auto sp = line.find("  ");
+        if (sp != std::string::npos) col += sp + 2;
         put_match_span(term_, y, tx, inner_w, line, col, static_cast<size_t>(h.len), row_fg, row_bg);
-      } else if (sel && finder_.mode() != Finder::Mode::Buffer) {
+      } else if (sel && finder_.mode() != Finder::Mode::Buffer &&
+                 finder_.mode() != Finder::Mode::Words) {
         draw_sel_chip(term_, y, tx, inner_w, line, row_fg, row_bg);
       } else {
         clip_put(term_, y, tx, inner_w, line, row_fg, row_bg, false);
@@ -1808,17 +2029,14 @@ void Editor::draw_find_popup() {
   if (finder_.mode() != Finder::Mode::Tags && finder_.mode() != Finder::Mode::Bufs) {
   draw_box_frame(term_, query, nullptr, border, bg);
   std::string inner_s = std::string(kCmdPrefix) + finder_.query();
-  if (finder_.mode() == Finder::Mode::Words && finder_.empty() && !finder_.query().empty())
-    inner_s += "  (no match)";
-  int inner = query.w - 2 - kPad;
-  if (inner < 1) inner = query.w - 2;
+  int inner = query.w - 2;
   int dw = display_width(inner_s, inner_s.size());
   if (dw > inner) {
     size_t start = byte_at_width(inner_s, dw - inner);
     inner_s = inner_s.substr(start);
     inner_s.resize(byte_at_width(inner_s, inner));
   }
-  term_.put_str(query.y + 1, query.x + 1 + kPad, inner_s, fg, bg);
+  term_.put_str(query.y + 1, query.x + 1, inner_s, fg, bg);
   }
 }
 
@@ -2148,14 +2366,13 @@ void Editor::place_cursor() {
       x = list.x + 1 + 2;
     } else {
       Box b = find_query_box(term_.rows(), term_.cols());
-      constexpr int kPad = 2;
-      int inner = b.w - 2 - kPad;
+      int inner = b.w - 2;
       int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) +
                display_width(finder_.query(), finder_.query().size());
       int cx = dw;
       if (cx >= inner) cx = inner > 0 ? inner - 1 : 0;
       y = b.y + 1;
-      x = b.x + 1 + kPad + cx;
+      x = b.x + 1 + cx;
     }
   } else if (mode_ == Mode::Tree || mode_ == Mode::TreeInput || mode_ == Mode::Help) {
     term_.hide_cursor();
@@ -2328,8 +2545,32 @@ bool Editor::open_find_hit() {
   return true;
 }
 
+bool Editor::handle_find_mouse() {
+  Term::Mouse m;
+  if (!term_.last_mouse(&m)) return true;
+  Box list, content;
+  find_pair_boxes(term_.rows(), term_.cols(), &list, &content,
+                  finder_.mode() == Finder::Mode::Buffer);
+  if (finder_.mode() == Finder::Mode::Tags || finder_.mode() == Finder::Mode::Bufs ||
+      finder_.mode() == Finder::Mode::Outline || finder_.mode() == Finder::Mode::Complete) {
+    int bottom = term_.rows() - kPadV - kFooter;
+    list.h = bottom - list.y;
+  }
+  bool in_list = m.x >= list.x && m.x < list.x + list.w && m.y >= list.y && m.y < list.y + list.h;
+  if (!in_list) return true;
+  if (m.button == 64) {
+    if (find_sel_ > 0) --find_sel_;
+    return true;
+  }
+  if (m.button == 65) {
+    if (!finder_.empty() && find_sel_ + 1 < finder_.size()) ++find_sel_;
+    return true;
+  }
+  return true;
+}
+
 bool Editor::handle_find(int k) {
-  if (k == Term::kKeyMouse) return true;
+  if (k == Term::kKeyMouse) return handle_find_mouse();
   if (k == Term::kKeyEsc) {
     mode_ = Mode::Normal;
     restore_splash_if_empty();
@@ -2917,7 +3158,16 @@ bool Editor::complete() {
       if (x == w) return;
     cands.push_back(w);
   };
-  for (const char* const* p = kCommonKw; *p; ++p) add(*p);
+  const std::string& ft = buf_.filetype();
+  if (ft == "rust") {
+    for (const char* const* p = kRsKw; *p; ++p) add(*p);
+    for (const char* const* p = kRsTy; *p; ++p) add(*p);
+  } else if (ft == "c" || ft == "cpp" || ft == "objc" || ft == "objcpp") {
+    for (const char* const* p = kCKw; *p; ++p) add(*p);
+    for (const char* const* p = kCTy; *p; ++p) add(*p);
+  } else {
+    for (const char* const* p = kCommonKw; *p; ++p) add(*p);
+  }
   for (size_t r = 0; r < buf_.nlines(); ++r) {
     const std::string& line = buf_.line(r);
     size_t i = 0;
@@ -2984,7 +3234,10 @@ void Editor::apply_complete(size_t i) {
 }
 
 void Editor::paste_text(const std::string& s) {
-  if (s.empty()) return;
+  if (s.empty()) {
+    msg_ = "clipboard empty";
+    return;
+  }
   snapshot();
   if (buf_.nlines() == 0) buf_.new_file(buf_.path());
   size_t i = 0;
@@ -3012,9 +3265,10 @@ bool Editor::yank_sel(bool to_clip, bool cut) {
   }
   std::string s = sel_text();
   if (cut) snapshot();
-  if (to_clip)
+  if (to_clip) {
     term_.copy_clipboard(s);
-  else {
+    msg_ = "copied";
+  } else {
     reg_ = s;
     reg_line_ = sel_line_;
   }
@@ -3193,6 +3447,10 @@ bool Editor::handle_normal(int k) {
       col_ = byte_col(buf_.line(row_), curswant_);
       return true;
     }
+    if (k == 'c') {
+      msg_.clear();
+      return toggle_comment();
+    }
     if (k == Term::kKeyEsc) return true;
   }
   msg_.clear();
@@ -3293,7 +3551,8 @@ bool Editor::handle_normal(int k) {
   }
   if (k == 'o') {
     snapshot();
-    std::string lead = indent_lead(buf_.line(row_));
+    std::string lead = is_code_ft(buf_.filetype()) ? next_code_indent(buf_.line(row_))
+                                                  : indent_lead(buf_.line(row_));
     buf_.split(row_, buf_.line(row_).size());
     row_ += 1;
     col_ = 0;
@@ -3303,7 +3562,11 @@ bool Editor::handle_normal(int k) {
   }
   if (k == 'O') {
     snapshot();
-    std::string lead = indent_lead(buf_.line(row_));
+    std::string lead;
+    if (is_code_ft(buf_.filetype()) && row_ > 0)
+      lead = next_code_indent(buf_.line(row_ - 1));
+    else
+      lead = indent_lead(buf_.line(row_));
     buf_.split(row_, 0);
     col_ = 0;
     apply_auto_indent(lead);
@@ -3425,6 +3688,10 @@ bool Editor::handle_normal(int k) {
     paste_text(term_.paste_clipboard());
     return true;
   }
+  if (k == Term::kKeyPaste) {
+    paste_text(term_.last_paste());
+    return true;
+  }
   if (k == '/') {
     mode_ = Mode::Search;
     cmd_.clear();
@@ -3462,16 +3729,21 @@ bool Editor::handle_insert(int k) {
     set_curswant();
     return true;
   }
-  if (k == Term::kKeyEnter) {
-    std::string lead = indent_lead(buf_.line(row_));
-    buf_.split(row_, col_);
-    row_ += 1;
-    col_ = 0;
-    apply_auto_indent(lead);
-    return true;
-  }
+  if (k == Term::kKeyEnter) return insert_newline();
   if (k == Term::kKeyTab) return complete();
   if (k == Term::kKeyBackspace) {
+    if (is_code_ft(buf_.filetype()) && col_ > 0 && col_ < buf_.line(row_).size()) {
+      const std::string& ln = buf_.line(row_);
+      char a = ln[col_ - 1];
+      char b = ln[col_];
+      if ((a == '(' && b == ')') || (a == '[' && b == ']') || (a == '{' && b == '}') ||
+          (a == '"' && b == '"') || (a == '\'' && b == '\'')) {
+        buf_.erase(row_, col_);
+        buf_.backspace(&row_, &col_);
+        set_curswant();
+        return true;
+      }
+    }
     if (outdent_backspace()) return true;
     buf_.backspace(&row_, &col_);
     set_curswant();
@@ -3504,7 +3776,29 @@ bool Editor::handle_insert(int k) {
     paste_text(term_.paste_clipboard());
     return true;
   }
+  if (k == Term::kKeyPaste) {
+    paste_text(term_.last_paste());
+    return true;
+  }
   if (k >= 32 && k < 0x1000) {
+    if (skip_close(static_cast<char32_t>(k))) return true;
+    if (k == '}' && is_code_ft(buf_.filetype()) && col_ > 0) {
+      const std::string& ln = buf_.line(row_);
+      bool only_ws = true;
+      for (size_t i = 0; i < col_ && i < ln.size(); ++i) {
+        if (ln[i] != ' ' && ln[i] != '\t') {
+          only_ws = false;
+          break;
+        }
+      }
+      if (only_ws && col_ <= ln.size()) {
+        std::string unit = indent_unit();
+        if (col_ >= unit.size() && ln.compare(col_ - unit.size(), unit.size(), unit) == 0) {
+          for (size_t i = 0; i < unit.size(); ++i) buf_.backspace(&row_, &col_);
+        }
+      }
+    }
+    if (insert_pair(static_cast<char32_t>(k))) return true;
     buf_.insert(row_, col_, static_cast<char32_t>(k));
     char enc[4];
     col_ += utf8_encode(static_cast<char32_t>(k), enc);
@@ -4120,6 +4414,8 @@ void Editor::open_diff() {
   diff_top_ = diff_.first_change();
   diff_left_ = 0;
   diff_file_top_ = 0;
+  diff_sel_a_ = diff_sel_b_ = -1;
+  diff_drag_ = false;
   mode_ = Mode::Diff;
 }
 
@@ -4151,9 +4447,9 @@ void Editor::draw_diff() {
     const int inner_w = list.w - 2 - kPad;
     const int inner_h = list.h - 2;
     size_t sel = diff_.sel();
-    if (sel < static_cast<size_t>(diff_file_top_)) diff_file_top_ = static_cast<int>(sel);
-    if (static_cast<int>(sel) >= diff_file_top_ + inner_h)
-      diff_file_top_ = static_cast<int>(sel) - inner_h + 1;
+    int max_file_top = static_cast<int>(diff_.size()) - inner_h;
+    if (max_file_top < 0) max_file_top = 0;
+    if (diff_file_top_ > max_file_top) diff_file_top_ = max_file_top;
     if (diff_file_top_ < 0) diff_file_top_ = 0;
     for (int i = 0; i < inner_h; ++i) {
       size_t idx = static_cast<size_t>(diff_file_top_ + i);
@@ -4201,6 +4497,10 @@ void Editor::draw_diff() {
       const std::string& text = is_left ? r.left : r.right;
       Rgb row_bg = pane_bg(kind);
       Rgb row_fg = pane_fg(kind);
+      int sa = diff_sel_a_, sb = diff_sel_b_;
+      if (sa > sb) std::swap(sa, sb);
+      bool hi = sa >= 0 && static_cast<int>(idx) >= sa && static_cast<int>(idx) <= sb;
+      if (hi) row_bg = kTheme.bg_sel;
       if (inner_w > 0) term_.fill_row(y, tx, inner_w, row_bg);
       char num[12];
       if (no > 0)
@@ -4213,11 +4513,14 @@ void Editor::draw_diff() {
         mark = "+";
       else if (kind == DiffRow::Gap)
         mark = " ";
-      std::string line = std::string(num) + mark;
+      std::string rest;
       int skip = diff_left_;
       if (skip < static_cast<int>(text.size()))
-        line += text.substr(static_cast<size_t>(skip));
-      clip_put(term_, y, tx, inner_w, line, row_fg, row_bg, false);
+        rest = text.substr(static_cast<size_t>(skip));
+      clip_put(term_, y, tx, inner_w, num, kTheme.gray_dim, row_bg, false);
+      int nx = display_width(num, std::strlen(num));
+      if (nx < inner_w)
+        clip_put(term_, y, tx + nx, inner_w - nx, mark + rest, row_fg, row_bg, false);
     }
   };
 
@@ -4230,27 +4533,25 @@ bool Editor::handle_diff_mouse() {
   if (!term_.last_mouse(&m)) return true;
   Box list, left, right;
   diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
-  auto in_box = [&](const Box& b) {
-    return m.x >= b.x && m.x < b.x + b.w && m.y >= b.y && m.y < b.y + b.h;
+  auto in_inner = [&](const Box& b) {
+    return m.x > b.x && m.x < b.x + b.w - 1 && m.y > b.y && m.y < b.y + b.h - 1;
   };
   bool wheel_up = m.button == 64;
   bool wheel_dn = m.button == 65;
   if (wheel_up || wheel_dn) {
-    if (in_box(list)) {
+    if (in_inner(list)) {
+      int inner_h = list.h - 2;
+      if (inner_h < 1) inner_h = 1;
+      int max_top = static_cast<int>(diff_.size()) - inner_h;
+      if (max_top < 0) max_top = 0;
       if (wheel_up) {
-        if (diff_.sel() > 0) {
-          diff_.select(diff_.sel() - 1);
-          diff_top_ = diff_.first_change();
-          diff_left_ = 0;
-        }
-      } else if (!diff_.empty() && diff_.sel() + 1 < diff_.size()) {
-        diff_.select(diff_.sel() + 1);
-        diff_top_ = diff_.first_change();
-        diff_left_ = 0;
+        if (diff_file_top_ > 0) --diff_file_top_;
+      } else if (diff_file_top_ < max_top) {
+        ++diff_file_top_;
       }
       return true;
     }
-    if (in_box(left) || in_box(right)) {
+    if (in_inner(left) || in_inner(right)) {
       if (m.shift) {
         if (wheel_up) {
           if (diff_left_ > 0) --diff_left_;
@@ -4265,6 +4566,70 @@ bool Editor::handle_diff_mouse() {
     }
     return true;
   }
+  if (m.button != 0) return true;
+  if (in_inner(list) && m.press && !m.motion) {
+    int row = m.y - (list.y + 1);
+    int inner_h = list.h - 2;
+    if (row >= 0 && row < inner_h) {
+      size_t idx = static_cast<size_t>(diff_file_top_ + row);
+      if (idx < diff_.size()) {
+        timespec now{};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        bool dbl = idx == diff_click_idx_;
+        if (dbl) {
+          long ms = (now.tv_sec - diff_click_ts_.tv_sec) * 1000L +
+                    (now.tv_nsec - diff_click_ts_.tv_nsec) / 1000000L;
+          dbl = ms >= 0 && ms < 400;
+        }
+        diff_click_idx_ = idx;
+        diff_click_ts_ = now;
+        if (idx != diff_.sel()) {
+          int keep_file_top = diff_file_top_;
+          diff_.select(idx);
+          diff_top_ = diff_.first_change();
+          diff_left_ = 0;
+          diff_sel_a_ = diff_sel_b_ = -1;
+          diff_file_top_ = keep_file_top;
+        }
+        if (dbl) return open_diff_file();
+      }
+    }
+    diff_drag_ = false;
+    return true;
+  }
+  bool in_left = in_inner(left);
+  bool in_right = in_inner(right);
+  if (!in_left && !in_right && !diff_drag_) return true;
+  Box pane = (diff_drag_ ? diff_drag_left_ : in_left) ? left : right;
+  int li = diff_top_ + (m.y - (pane.y + 1));
+  if (li < 0) li = 0;
+  if (m.press && !m.motion) {
+    diff_sel_a_ = diff_sel_b_ = li;
+    diff_drag_ = true;
+    diff_drag_left_ = in_left;
+    return true;
+  }
+  if (m.motion && diff_drag_) {
+    diff_sel_b_ = li;
+    return true;
+  }
+  if (!m.press && diff_drag_) {
+    diff_drag_ = false;
+    int a = diff_sel_a_, b = diff_sel_b_;
+    if (a > b) std::swap(a, b);
+    std::string copied;
+    const std::vector<DiffRow>& rows = diff_.rows();
+    for (int i = a; i <= b; ++i) {
+      if (i < 0 || i >= static_cast<int>(rows.size())) continue;
+      const DiffRow& r = rows[static_cast<size_t>(i)];
+      copied += diff_drag_left_ ? r.left : r.right;
+      copied += '\n';
+    }
+    if (!copied.empty()) {
+      term_.copy_clipboard(copied);
+      msg_ = "copied";
+    }
+  }
   return true;
 }
 
@@ -4272,6 +4637,8 @@ bool Editor::handle_diff(int k) {
   if (k == Term::kKeyMouse) return handle_diff_mouse();
   if (k == Term::kKeyEsc || k == 'q') {
     diff_.close();
+    diff_sel_a_ = diff_sel_b_ = -1;
+    diff_drag_ = false;
     mode_ = Mode::Normal;
     restore_splash_if_empty();
     return true;
@@ -4306,6 +4673,17 @@ bool Editor::handle_diff(int k) {
       diff_.select(diff_.sel() + 1);
       diff_top_ = diff_.first_change();
       diff_left_ = 0;
+      diff_sel_a_ = diff_sel_b_ = -1;
+      int inner_h = 1;
+      {
+        Box list, left, right;
+        diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
+        inner_h = list.h - 2;
+        if (inner_h < 1) inner_h = 1;
+      }
+      int sel = static_cast<int>(diff_.sel());
+      if (sel < diff_file_top_) diff_file_top_ = sel;
+      if (sel >= diff_file_top_ + inner_h) diff_file_top_ = sel - inner_h + 1;
     }
     return true;
   }
@@ -4314,26 +4692,62 @@ bool Editor::handle_diff(int k) {
       diff_.select(diff_.sel() - 1);
       diff_top_ = diff_.first_change();
       diff_left_ = 0;
+      diff_sel_a_ = diff_sel_b_ = -1;
+      int inner_h = 1;
+      {
+        Box list, left, right;
+        diff_boxes(term_.rows(), term_.cols(), &list, &left, &right);
+        inner_h = list.h - 2;
+        if (inner_h < 1) inner_h = 1;
+      }
+      int sel = static_cast<int>(diff_.sel());
+      if (sel < diff_file_top_) diff_file_top_ = sel;
+      if (sel >= diff_file_top_ + inner_h) diff_file_top_ = sel - inner_h + 1;
     }
     return true;
   }
-  if (k == Term::kKeyEnter) {
-    if (!diff_.empty()) {
-      const DiffFile& f = diff_.file(diff_.sel());
-      if (f.status != 'D') {
-        if (buf_.dirty() && buf_.path() != f.path) {
-          msg_ = "no write since last change";
-          return true;
-        }
-        open(f.path);
-        row_ = col_ = 0;
-        top_ = left_ = 0;
-      }
+  if (k == Term::kKeyCtrlC) {
+    int a = diff_sel_a_, b = diff_sel_b_;
+    if (a < 0) return true;
+    if (a > b) std::swap(a, b);
+    std::string copied;
+    const std::vector<DiffRow>& rows = diff_.rows();
+    for (int i = a; i <= b; ++i) {
+      if (i < 0 || i >= static_cast<int>(rows.size())) continue;
+      const DiffRow& r = rows[static_cast<size_t>(i)];
+      copied += diff_drag_left_ ? r.left : r.right;
+      copied += '\n';
     }
+    if (!copied.empty()) {
+      term_.copy_clipboard(copied);
+      msg_ = "copied";
+    }
+    return true;
+  }
+  if (k == Term::kKeyEnter) return open_diff_file();
+  return true;
+}
+
+bool Editor::open_diff_file() {
+  if (diff_.empty()) {
     diff_.close();
     mode_ = Mode::Normal;
     return true;
   }
+  const DiffFile& f = diff_.file(diff_.sel());
+  if (f.status != 'D') {
+    if (buf_.dirty() && buf_.path() != f.path) {
+      msg_ = "no write since last change";
+      return true;
+    }
+    open(f.path);
+    row_ = col_ = 0;
+    top_ = left_ = 0;
+  }
+  diff_.close();
+  diff_sel_a_ = diff_sel_b_ = -1;
+  diff_drag_ = false;
+  mode_ = Mode::Normal;
   return true;
 }
 

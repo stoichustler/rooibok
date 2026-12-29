@@ -21,6 +21,8 @@ Rgb syn_color(Syn s) {
       return kTheme.text_primary;
     case Syn::Preproc:
       return {170, 140, 210};
+    case Syn::Disabled:
+      return {92, 88, 98};
     case Syn::Heading:
       return {220, 130, 190};
     case Syn::Code:
@@ -36,6 +38,8 @@ namespace {
 constexpr int kStNorm = 0;
 constexpr int kStBlock = 1;
 constexpr int kStFence = 2;
+constexpr int kStIf0 = 3;     // inside #if 0
+constexpr int kStIf0Nest = 4; // nested #if inside #if 0
 constexpr size_t kMaxTok = 4096;
 
 bool ident(unsigned char c) { return std::isalnum(c) || c == '_'; }
@@ -54,42 +58,109 @@ bool has(const char* const* tab, const char* w, size_t n) {
   return false;
 }
 
-const char* kCKw[] = {
-    "alignas",      "alignof",    "and",         "auto",        "bool",         "break",
-    "case",         "catch",      "class",       "co_await",    "co_return",    "co_yield",
-    "concept",      "const",      "consteval",   "constexpr",   "constinit",    "continue",
-    "decltype",     "default",    "delete",      "do",          "else",         "enum",
-    "explicit",     "export",     "extern",      "false",       "final",        "for",
-    "friend",       "goto",       "if",          "inline",      "mutable",      "namespace",
-    "new",          "noexcept",   "not",         "nullptr",     "operator",     "or",
-    "override",     "private",    "protected",   "public",      "register",     "requires",
-    "restrict",     "return",     "sizeof",      "static",      "static_assert","struct",
-    "switch",       "template",   "this",        "thread_local","throw",        "true",
-    "try",          "typedef",    "typeid",      "typename",    "union",        "using",
-    "virtual",      "volatile",   "while",       "xor",         nullptr};
+}  // namespace
 
-const char* kCTy[] = {"char",     "char8_t",  "char16_t", "char32_t", "double",   "float",
+const char* const kCKw[] = {
+    "alignas",      "alignof",    "and",         "asm",          "auto",         "bool",
+    "break",        "case",       "catch",       "class",        "co_await",     "co_return",
+    "co_yield",     "concept",    "const",       "consteval",    "constexpr",    "constinit",
+    "continue",     "decltype",   "default",     "delete",       "do",           "else",
+    "enum",         "explicit",   "export",      "extern",       "false",        "final",
+    "for",          "friend",     "goto",        "if",           "inline",       "mutable",
+    "namespace",    "new",        "noexcept",    "not",          "nullptr",      "operator",
+    "or",           "override",   "private",     "protected",    "public",       "register",
+    "requires",     "restrict",   "return",      "sizeof",       "static",       "static_assert",
+    "struct",       "switch",     "template",    "this",         "thread_local", "throw",
+    "true",         "try",        "typedef",     "typeid",       "typename",     "union",
+    "using",        "virtual",    "volatile",    "while",        "xor",          nullptr};
+
+const char* const kCTy[] = {"char",     "char8_t",  "char16_t", "char32_t", "double",   "float",
                       "int",      "int8_t",   "int16_t",  "int32_t",  "int64_t",  "long",
                       "ptrdiff_t","short",    "signed",   "size_t",   "ssize_t",  "uint8_t",
                       "uint16_t", "uint32_t", "uint64_t", "unsigned", "void",     "wchar_t",
                       nullptr};
 
-const char* kRsKw[] = {
+const char* const kRsKw[] = {
     "as",       "async",    "await",    "break",  "const",   "continue", "crate",  "dyn",
-    "else",     "enum",     "extern",   "false",  "fn",      "for",      "if",     "impl",
-    "in",       "let",      "loop",     "match",  "mod",     "move",     "mut",    "pub",
-    "ref",      "return",   "self",     "Self",   "static",  "struct",   "super",  "trait",
-    "true",     "type",     "unsafe",   "use",    "where",   "while",    "union",  nullptr};
+    "else",     "enum",     "extern",   "false",  "fn",      "for",      "gen",    "if",
+    "impl",     "in",       "let",      "loop",   "match",   "mod",      "move",   "mut",
+    "pub",      "ref",      "return",   "self",   "Self",    "static",   "struct", "super",
+    "trait",    "true",     "try",      "type",   "union",   "unsafe",   "use",    "where",
+    "while",    "yield",    nullptr};
 
-const char* kRsTy[] = {"Box",  "Option", "Result", "Self", "String", "Vec",  "bool", "char",
+const char* const kRsTy[] = {"Box",  "Option", "Result", "Self", "String", "Vec",  "bool", "char",
                        "f32",  "f64",    "i128",   "i16",  "i32",    "i64",  "i8",   "isize",
                        "str",  "u128",   "u16",    "u32",  "u64",    "u8",   "usize", nullptr};
+
+bool is_code_ft(const std::string& ft) {
+  return ft == "c" || ft == "cpp" || ft == "objc" || ft == "objcpp" || ft == "rust";
+}
+
+namespace {
+
+bool starts_hash(const std::string& line, size_t* hash, size_t* dir) {
+  size_t j = 0;
+  while (j < line.size() && std::isspace(static_cast<unsigned char>(line[j]))) ++j;
+  if (j >= line.size() || line[j] != '#') return false;
+  *hash = j;
+  ++j;
+  while (j < line.size() && std::isspace(static_cast<unsigned char>(line[j]))) ++j;
+  *dir = j;
+  return true;
+}
+
+bool dir_is(const std::string& line, size_t dir, const char* w) {
+  size_t n = std::strlen(w);
+  if (dir + n > line.size()) return false;
+  if (std::memcmp(line.data() + dir, w, n) != 0) return false;
+  if (dir + n == line.size()) return true;
+  unsigned char c = static_cast<unsigned char>(line[dir + n]);
+  return !std::isalnum(c) && c != '_';
+}
+
+int if0_value(const std::string& line, size_t dir) {
+  size_t j = dir;
+  while (j < line.size() && ident(static_cast<unsigned char>(line[j]))) ++j;
+  while (j < line.size() && std::isspace(static_cast<unsigned char>(line[j]))) ++j;
+  if (j >= line.size()) return -1;
+  if (line[j] == '0') {
+    size_t k = j;
+    while (k < line.size() && line[k] == '0') ++k;
+    if (k == line.size() || std::isspace(static_cast<unsigned char>(line[k])) ||
+        line[k] == '/' || line[k] == '&')
+      return 0;
+  }
+  if (line[j] >= '1' && line[j] <= '9') return 1;
+  return -1;
+}
 
 int code_line(const std::string& line, int state, std::vector<Syn>* tok, bool rust, bool cpp) {
   const size_t n = line.size();
   size_t lim = n < kMaxTok ? n : kMaxTok;
   if (tok) tok->assign(lim, Syn::Text);
   size_t i = 0;
+  if (!rust && (state == kStIf0 || state == kStIf0Nest)) {
+    size_t hash = 0, dir = 0;
+    if (starts_hash(line, &hash, &dir)) {
+      paint(tok, 0, lim, Syn::Disabled);
+      paint(tok, hash, lim, Syn::Preproc);
+      if (dir_is(line, dir, "endif")) return state == kStIf0Nest ? kStIf0 : kStNorm;
+      if (dir_is(line, dir, "if") || dir_is(line, dir, "ifdef") || dir_is(line, dir, "ifndef"))
+        return kStIf0Nest;
+      if (state == kStIf0 &&
+          (dir_is(line, dir, "else") || dir_is(line, dir, "elif") || dir_is(line, dir, "elifdef") ||
+           dir_is(line, dir, "elifndef"))) {
+        if ((dir_is(line, dir, "elif") || dir_is(line, dir, "elifdef") ||
+             dir_is(line, dir, "elifndef")) &&
+            if0_value(line, dir) == 0)
+          return kStIf0;
+        return kStNorm;
+      }
+      return state;
+    }
+    paint(tok, 0, lim, Syn::Disabled);
+    return state;
+  }
   if (state == kStBlock) {
     size_t end = line.find("*/");
     if (end == std::string::npos) {
@@ -99,6 +170,40 @@ int code_line(const std::string& line, int state, std::vector<Syn>* tok, bool ru
     paint(tok, 0, end + 2 < lim ? end + 2 : lim, Syn::Comment);
     i = end + 2;
     state = kStNorm;
+  }
+  if (!rust) {
+    size_t hash = 0, dir = 0;
+    if (starts_hash(line, &hash, &dir)) {
+      paint(tok, 0, hash, Syn::Text);
+      paint(tok, hash, lim, Syn::Preproc);
+      size_t k = dir;
+      while (k < n && ident(static_cast<unsigned char>(line[k]))) ++k;
+      if (dir_is(line, dir, "include") || dir_is(line, dir, "embed")) {
+        size_t q = k;
+        while (q < n && std::isspace(static_cast<unsigned char>(line[q]))) ++q;
+        if (q < n && (line[q] == '"' || line[q] == '<')) {
+          char end = line[q] == '"' ? '"' : '>';
+          size_t e = line.find(end, q + 1);
+          size_t to = e == std::string::npos ? n : e + 1;
+          paint(tok, q, to, Syn::String);
+        }
+      } else {
+        size_t sl = line.find("//", k);
+        size_t bl = line.find("/*", k);
+        if (sl != std::string::npos) paint(tok, sl, lim, Syn::Comment);
+        if (bl != std::string::npos && (sl == std::string::npos || bl < sl)) {
+          size_t e = line.find("*/", bl + 2);
+          if (e == std::string::npos) {
+            paint(tok, bl, lim, Syn::Comment);
+            return kStBlock;
+          }
+          paint(tok, bl, e + 2, Syn::Comment);
+        }
+      }
+      if ((dir_is(line, dir, "if") || dir_is(line, dir, "elif")) && if0_value(line, dir) == 0)
+        return kStIf0;
+      return kStNorm;
+    }
   }
   while (i < n) {
     unsigned char c = static_cast<unsigned char>(line[i]);
@@ -116,12 +221,50 @@ int code_line(const std::string& line, int state, std::vector<Syn>* tok, bool ru
       i = end + 2;
       continue;
     }
-    if (!rust && i == 0) {
-      size_t j = 0;
-      while (j < n && std::isspace(static_cast<unsigned char>(line[j]))) ++j;
-      if (j < n && line[j] == '#') {
-        paint(tok, 0, lim, Syn::Preproc);
-        return kStNorm;
+    if (rust && c == 'r' && i + 1 < n && (line[i + 1] == '"' || line[i + 1] == '#')) {
+      size_t k = i + 1;
+      int hashes = 0;
+      while (k < n && line[k] == '#') {
+        ++hashes;
+        ++k;
+      }
+      if (k < n && line[k] == '"') {
+        std::string end = "\"";
+        end.append(static_cast<size_t>(hashes), '#');
+        size_t e = line.find(end, k + 1);
+        size_t j = e == std::string::npos ? n : e + end.size();
+        paint(tok, i, j, Syn::String);
+        i = j;
+        continue;
+      }
+    }
+    if (!rust && c == 'R' && i + 1 < n && line[i + 1] == '"') {
+      size_t k = i + 2;
+      while (k < n && line[k] != '(' && line[k] != '"') ++k;
+      if (k < n && line[k] == '(') {
+        std::string end = ")";
+        end.append(line, i + 2, k - (i + 2));
+        end += '"';
+        size_t e = line.find(end, k + 1);
+        size_t j = e == std::string::npos ? n : e + end.size();
+        paint(tok, i, j, Syn::String);
+        i = j;
+        continue;
+      }
+    }
+    if (rust && c == '\'') {
+      if (i + 1 < n && (ident(static_cast<unsigned char>(line[i + 1])) || line[i + 1] == '\'')) {
+        bool chr = i + 2 < n && line[i + 2] == '\'';
+        bool esc = i + 1 < n && line[i + 1] == '\\';
+        if (!chr && !esc) {
+          size_t j = i + 1;
+          if (line[j] == '\'') ++j;
+          else
+            while (j < n && ident(static_cast<unsigned char>(line[j]))) ++j;
+          paint(tok, i, j, Syn::Type);
+          i = j;
+          continue;
+        }
       }
     }
     if (c == '"' || c == '\'') {

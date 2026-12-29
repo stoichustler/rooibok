@@ -170,22 +170,41 @@ std::string b64_decode(const std::string& s) {
   return out;
 }
 
+bool ssh_session() {
+  const char* v = std::getenv("SSH_CONNECTION");
+  if (v && v[0]) return true;
+  v = std::getenv("SSH_TTY");
+  return v && v[0];
+}
+
+bool local_display_env() {
+  if (ssh_session()) return false;
+  const char* wl = std::getenv("WAYLAND_DISPLAY");
+  if (wl && wl[0]) return true;
+  const char* d = std::getenv("DISPLAY");
+  return d && d[0];
+}
+
 void copy_local(const std::string& text) {
-  if (std::getenv("WAYLAND_DISPLAY")) {
+  if (local_display_env() && std::getenv("WAYLAND_DISPLAY")) {
     const char* wl[] = {"wl-copy", nullptr};
     if (pipe_to(wl, text)) return;
   }
-  if (std::getenv("DISPLAY")) {
+  if (local_display_env() && std::getenv("DISPLAY")) {
     const char* xclip[] = {"xclip", "-selection", "clipboard", nullptr};
     if (pipe_to(xclip, text)) return;
     const char* xsel[] = {"xsel", "--clipboard", "--input", nullptr};
     if (pipe_to(xsel, text)) return;
   }
-  const char* pb[] = {"pbcopy", nullptr};
-  pipe_to(pb, text);
+  if (!ssh_session()) {
+    const char* pb[] = {"pbcopy", nullptr};
+    pipe_to(pb, text);
+  }
 }
 
 }  // namespace
+
+bool Term::local_display() { return local_display_env(); }
 
 Term::Term() { enter(); }
 
@@ -212,7 +231,8 @@ void Term::enter() {
   sa.sa_flags = SA_RESTART;
   sigaction(SIGWINCH, &sa, nullptr);
 
-  std::string seq = "\x1b[?1049h\x1b[?25h\x1b[?1l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[H";
+  std::string seq =
+      "\x1b[?1049h\x1b[?25h\x1b[?1l\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[2J\x1b[H";
   seq += osc_cursor(kTheme.accent);
   write_all(seq.data(), seq.size());
   ok_ = true;
@@ -220,7 +240,8 @@ void Term::enter() {
 }
 
 void Term::emergency_leave() {
-  const char seq[] = "\x1b]112\x07\x1b[0m\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l\x1b[?25h";
+  const char seq[] =
+      "\x1b]112\x07\x1b[0m\x1b[?2004l\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?1049l\x1b[?25h";
   write_all(seq, sizeof(seq) - 1);
   if (g_have_orig) tcsetattr(STDIN_FILENO, TCSANOW, &g_orig);
 }
@@ -327,7 +348,10 @@ void Term::mouse_tracking(bool on) {
 
 void Term::copy_clipboard(const std::string& text) {
   clip_ = text;
-  std::string seq = "\x1b]52;c;" + b64_encode(text) + "\x07";
+  std::string b64 = b64_encode(text);
+  std::string seq = "\x1b]52;c;" + b64 + "\x07";
+  write_all(seq.data(), seq.size());
+  seq = "\x1b]52;c;" + b64 + "\x1b\\";
   write_all(seq.data(), seq.size());
   copy_local(text);
 }
@@ -407,20 +431,20 @@ std::string Term::osc52_query() {
 }
 
 std::string Term::paste_clipboard() {
-  if (std::getenv("WAYLAND_DISPLAY")) {
-    const char* wl[] = {"wl-paste", "-n", nullptr};
-    std::string s = pipe_from(wl);
-    if (!s.empty()) return s;
-  }
-  if (std::getenv("DISPLAY")) {
-    const char* xclip[] = {"xclip", "-selection", "clipboard", "-o", nullptr};
-    std::string s = pipe_from(xclip);
-    if (!s.empty()) return s;
-    const char* xsel[] = {"xsel", "--clipboard", "--output", nullptr};
-    s = pipe_from(xsel);
-    if (!s.empty()) return s;
-  }
-  {
+  if (local_display()) {
+    if (std::getenv("WAYLAND_DISPLAY")) {
+      const char* wl[] = {"wl-paste", "-n", nullptr};
+      std::string s = pipe_from(wl);
+      if (!s.empty()) return s;
+    }
+    if (std::getenv("DISPLAY")) {
+      const char* xclip[] = {"xclip", "-selection", "clipboard", "-o", nullptr};
+      std::string s = pipe_from(xclip);
+      if (!s.empty()) return s;
+      const char* xsel[] = {"xsel", "--clipboard", "--output", nullptr};
+      s = pipe_from(xsel);
+      if (!s.empty()) return s;
+    }
     const char* pb[] = {"pbpaste", nullptr};
     std::string s = pipe_from(pb);
     if (!s.empty()) return s;
@@ -467,7 +491,29 @@ void Term::present() {
           c.bg.r == p.bg.r && c.bg.g == p.bg.g && c.bg.b == p.bg.b && c.reverse == p.reverse) {
         continue;
       }
-      if (c.ch == 0) continue;  // Vim utf_off2cells: skip right half of a wide rune
+      if (c.ch == 0) {
+        // Right half of a wide rune. last_x == x means we just drew a wide
+        // glyph that already covers this cell — do not stamp a space over it.
+        // Otherwise, if the previous frame had a real glyph here, erase it.
+        if (!first_ && p.ch != 0 && last_x != x) {
+          if (y != last_y || x != last_x + 1) {
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "\x1b[%d;%dH", y + 1, x + 1);
+            out += buf;
+          }
+          Cell sp = c;
+          sp.ch = U' ';
+          if (!have || sp.reverse != last_rev || sp.fg.r != last_fg.r || sp.fg.g != last_fg.g ||
+              sp.fg.b != last_fg.b || sp.bg.r != last_bg.r || sp.bg.g != last_bg.g ||
+              sp.bg.b != last_bg.b) {
+            emit_style(sp);
+          }
+          out += ' ';
+          last_y = y;
+          last_x = x;
+        }
+        continue;
+      }
       if (y != last_y || x != last_x + 1) {
         char buf[32];
         std::snprintf(buf, sizeof(buf), "\x1b[%d;%dH", y + 1, x + 1);
@@ -609,6 +655,8 @@ int Term::decode_escape() {
         if (rest[0] == '3') return kKeyDel;
         if (rest[0] == '5') return kKeyPgUp;
         if (rest[0] == '6') return kKeyPgDn;
+        if (rn >= 2 && rest[0] == '2' && rest[1] == '0' && rest[2] == '0')
+          return read_bracketed_paste();
         return kKeyEsc;
       }
       if (c >= 0x40 && c <= 0x7e) return kKeyEsc;
@@ -637,6 +685,24 @@ int Term::decode_escape() {
     default:
       return kKeyEsc;
   }
+}
+
+int Term::read_bracketed_paste() {
+  paste_.clear();
+  for (;;) {
+    int c = read_byte(2000);
+    if (c < 0) break;
+    paste_.push_back(static_cast<char>(c));
+    if (paste_.size() > 1u << 20) break;
+    if (paste_.size() >= 6 && paste_.compare(paste_.size() - 6, 6, "\x1b[201~") == 0) {
+      paste_.resize(paste_.size() - 6);
+      break;
+    }
+  }
+  for (char& c : paste_) {
+    if (c == '\r') c = '\n';
+  }
+  return kKeyPaste;
 }
 
 int Term::read_key(int timeout_ms) {

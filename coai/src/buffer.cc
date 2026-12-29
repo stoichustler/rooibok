@@ -1,6 +1,7 @@
 #include "buffer.h"
 
 #include "filetype.h"
+#include "indent.h"
 #include "utf8.h"
 
 #include <cctype>
@@ -12,6 +13,7 @@ Buffer::Buffer() { lines_.emplace_back(); }
 
 void Buffer::detect() {
   ft_ = detect_filetype(path_, lines_);
+  indent_ = detect_indent(path_, lines_, ft_);
   syn_on_ = true;
   syn_state_.clear();
   syn_tok_.clear();
@@ -151,6 +153,7 @@ bool Buffer::load(const std::string& path, bool hex) {
   if (bin) {
     ft_ = "xxd";
     syn_on_ = false;
+    indent_ = IndentStyle{};
   } else {
     detect();
   }
