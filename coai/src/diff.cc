@@ -118,7 +118,9 @@ bool git_tracked(const std::string& rel) {
 }
 
 std::vector<std::string> git_show(const std::string& path) {
-  std::string rel = git_rel(path);
+  // Porcelain paths are repo-root relative. Absolute editor paths need stripping.
+  std::string rel = path;
+  if (!rel.empty() && rel[0] == '/') rel = git_rel(path);
   if (rel.empty()) rel = path;
   std::string spec = "HEAD:" + rel;
   const char* argv[] = {"git", "show", spec.c_str(), nullptr};
@@ -220,24 +222,29 @@ std::vector<DiffRow> align(const std::vector<std::string>& a, const std::vector<
 
 bool DiffView::open() {
   files_.clear();
+  commits_.clear();
   rows_.clear();
   sel_ = 0;
   path_.clear();
   err_.clear();
   collect();
+  collect_log();
   if (files_.empty() && err_.empty()) err_ = "no changes";
   return !files_.empty();
 }
 
 void DiffView::close() {
   files_.clear();
+  commits_.clear();
   rows_.clear();
   sel_ = 0;
   path_.clear();
 }
 
 void DiffView::collect() {
-  const char* argv[] = {"git", "status", "--porcelain", "-uall", nullptr};
+  // Paths relative to the repo root, same set as `git status` (not -uall).
+  const char* argv[] = {"git", "-c", "status.relativePaths=false", "status", "--porcelain=v1",
+                        nullptr};
   std::string out = run_git(argv);
   if (out.empty()) {
     // Distinguish "not a git repo" from "clean".
@@ -256,19 +263,30 @@ void DiffView::collect() {
     auto arrow = p.find(" -> ");
     if (arrow != std::string::npos) p = p.substr(arrow + 4);
     if (!p.empty() && p[0] == '"') {
-      // skip quoted names; git -z would be better, keep simple
       if (p.size() >= 2 && p.back() == '"') p = p.substr(1, p.size() - 2);
     }
     DiffFile f;
     f.path = p;
-    if (x == 'D' || y == 'D') f.status = 'D';
-    else if (x == 'A' || y == 'A' || x == '?' || y == '?')
+    if (x == '?' || y == '?') f.status = '?';
+    else if (x == 'A' && y != 'D')
       f.status = 'A';
+    else if (x == 'D' || y == 'D')
+      f.status = 'D';
+    else if (x == 'R' || y == 'R')
+      f.status = 'R';
+    else if (x == 'C' || y == 'C')
+      f.status = 'C';
     else
       f.status = 'M';
     files_.push_back(std::move(f));
     if (files_.size() >= 400) break;
   }
+}
+
+void DiffView::collect_log() {
+  commits_.clear();
+  const char* argv[] = {"git", "log", "--oneline", "-n", "80", nullptr};
+  commits_ = split_lines(run_git(argv));
 }
 
 void DiffView::select(size_t i) {
@@ -301,7 +319,7 @@ void DiffView::load(size_t i, const std::string& cur_path, const std::vector<std
   if (i >= files_.size()) return;
   const DiffFile& f = files_[i];
   std::vector<std::string> old_l, new_l;
-  if (f.status != 'A') old_l = git_show(f.path);
+  if (f.status != 'A' && f.status != '?') old_l = git_show(f.path);
   bool use_buf = !cur_path.empty() && !buf_lines.empty() &&
                  (cur_path == f.path ||
                   (cur_path.size() > f.path.size() &&

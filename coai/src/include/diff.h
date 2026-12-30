@@ -5,7 +5,7 @@
 
 struct DiffFile {
   std::string path;   // repo-relative
-  char status = 'M';  // M A D
+  char status = 'M';  // M A D R C ?
 };
 
 struct DiffRow {
@@ -26,6 +26,7 @@ class DiffView {
   const std::string& error() const { return err_; }
   size_t size() const { return files_.size(); }
   const DiffFile& file(size_t i) const { return files_[i]; }
+  const std::vector<std::string>& commits() const { return commits_; }
   const std::vector<DiffRow>& rows() const { return rows_; }
   int first_change() const;
   size_t sel() const { return sel_; }
@@ -37,9 +38,11 @@ class DiffView {
 
  private:
   void collect();
+  void collect_log();
   void load(size_t i, const std::string& cur_path, const std::vector<std::string>& buf_lines);
 
   std::vector<DiffFile> files_;
+  std::vector<std::string> commits_;
   std::vector<DiffRow> rows_;
   size_t sel_ = 0;
   std::string path_;

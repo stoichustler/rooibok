@@ -87,6 +87,28 @@ void Tree::toggle(size_t i) {
   flatten();
 }
 
+int Tree::collapse(size_t i) {
+  if (i >= rows_.size()) return -1;
+  const TreeRow& r = rows_[i];
+  const TreeNode* n = r.node;
+  if (n->is_dir && n->expanded) {
+    toggle(i);
+    return index_of(n->path);
+  }
+  if (r.depth <= 0) return static_cast<int>(i);
+  int parent = -1;
+  for (int j = static_cast<int>(i) - 1; j >= 0; --j) {
+    if (rows_[static_cast<size_t>(j)].depth < r.depth) {
+      parent = j;
+      break;
+    }
+  }
+  if (parent < 0) return static_cast<int>(i);
+  std::string path = rows_[static_cast<size_t>(parent)].node->path;
+  toggle(static_cast<size_t>(parent));
+  return index_of(path);
+}
+
 TreeNode* Tree::find_node(TreeNode* n, const std::string& path) {
   if (!n) return nullptr;
   if (n->path == path) return n;

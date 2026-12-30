@@ -18,6 +18,7 @@ class Editor {
   explicit Editor(Term& term, bool splash = true);
 
   bool open(const std::string& path);
+  void new_scratch(bool stash = true);
   int run();  // 0 ok, 1 error
 
  private:
@@ -54,7 +55,8 @@ class Editor {
   void send_agent();
   std::vector<std::string> wrap_text(const std::string& s, int width) const;
   void open_tree();
-  void restore_splash_if_empty();
+  bool idle() const;
+  void sync_splash();
   void open_shell();
   void close_shell();
   void pump_shell();
@@ -68,8 +70,9 @@ class Editor {
   void sel_bounds(size_t* ar, size_t* ac, size_t* br, size_t* bc) const;
   std::string sel_text() const;
   void delete_sel();
-  void paste_text(const std::string& s);
+  void paste_text(const std::string& s, bool linewise);
   bool yank_sel(bool to_clip, bool cut);
+  bool op_line(char op);
   void snapshot();
   bool undo_last();
   bool redo_last();
@@ -138,10 +141,14 @@ class Editor {
   bool insert_pair(char32_t k);
   bool skip_close(char32_t k);
   bool toggle_comment();
+  enum class AfterSave { Stay, Close, ResumeQuit, Exit, New };
   bool do_command(const std::string& cmd);
-  void ask_save_name(bool quit);
+  void ask_save_name(AfterSave after);
+  void begin_save_ask(AfterSave after);
+  bool apply_after_save(bool discard);
   bool commit_save_name();
   bool quit_if_ok();
+  bool has_other_bufs() const;
   bool begin_subst(const std::string& cmd);
   bool handle_subst(int k);
   bool apply_subst();
@@ -162,6 +169,7 @@ class Editor {
   bool search_from(size_t row, size_t col, bool fwd, bool wrap);
   bool search_next(bool fwd);
   void stash_buf();
+  bool scratch_empty() const;
   bool switch_buf(size_t i);
   void open_bufs();
   bool show_tabs() const;
@@ -186,7 +194,8 @@ class Editor {
   bool space_pending_ = false;
   bool g_pending_ = false;
   bool name_pending_ = false;
-  bool save_quit_ = false;
+  bool save_ask_pending_ = false;
+  AfterSave after_save_ = AfterSave::Stay;
   Tree tree_;
   size_t tree_sel_ = 0;
   int tree_top_ = 0;
@@ -248,6 +257,7 @@ class Editor {
   int diff_top_ = 0;
   int diff_left_ = 0;
   int diff_file_top_ = 0;
+  int diff_commit_top_ = 0;
   int diff_sel_a_ = -1;
   int diff_sel_b_ = -1;
   bool diff_drag_ = false;

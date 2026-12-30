@@ -22,6 +22,7 @@ class Tree {
   void open_cwd();
   void flatten();
   void toggle(size_t i);
+  int collapse(size_t i);
   void reload_dir(const std::string& dir);
   int index_of(const std::string& path) const;
   int reveal(const std::string& path);

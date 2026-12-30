@@ -256,3 +256,24 @@ void Buffer::join(size_t row) {
   syn_state_.clear();
   syn_row_ = static_cast<size_t>(-1);
 }
+
+void Buffer::erase_lines(size_t from, size_t n) {
+  if (from >= lines_.size() || n == 0) return;
+  if (from + n > lines_.size()) n = lines_.size() - from;
+  lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(from),
+               lines_.begin() + static_cast<std::ptrdiff_t>(from + n));
+  if (lines_.empty()) lines_.emplace_back();
+  dirty_ = true;
+  ++rev_;
+  syn_state_.clear();
+  syn_row_ = static_cast<size_t>(-1);
+}
+
+void Buffer::insert_line(size_t row, std::string s) {
+  if (row > lines_.size()) row = lines_.size();
+  lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(row), std::move(s));
+  dirty_ = true;
+  ++rev_;
+  syn_state_.clear();
+  syn_row_ = static_cast<size_t>(-1);
+}

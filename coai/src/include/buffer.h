@@ -34,6 +34,8 @@ class Buffer {
   void backspace(size_t* row, size_t* col);
   void split(size_t row, size_t col);  // enter
   void join(size_t row);               // join row with row+1
+  void erase_lines(size_t from, size_t n);
+  void insert_line(size_t row, std::string s);
 
   void new_file(const std::string& path);
   void set_path(const std::string& path);
