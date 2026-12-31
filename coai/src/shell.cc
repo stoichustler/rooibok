@@ -43,7 +43,7 @@ bool Shell::start(int rows, int cols) {
   esc_.clear();
   esc_state_ = 0;
   fg_ = kTheme.text_primary;
-  bg_ = kTheme.bg_dark;
+  bg_ = kTheme.bg_base;
 
   int m = posix_openpt(O_RDWR | O_NOCTTY);
   if (m < 0) return false;
@@ -317,14 +317,14 @@ void Shell::parse_csi(const std::string& seq) {
     case 'm': {
       if (ps.size() == 1 && ps[0] == 0) {
         fg_ = kTheme.text_primary;
-        bg_ = kTheme.bg_dark;
+        bg_ = kTheme.bg_base;
         break;
       }
       for (size_t i = 0; i < ps.size(); ++i) {
         int n = ps[i];
         if (n == 0) {
           fg_ = kTheme.text_primary;
-          bg_ = kTheme.bg_dark;
+          bg_ = kTheme.bg_base;
         } else if (n == 1) {
           // bold: ignore
         } else if (n >= 30 && n <= 37) {
@@ -338,7 +338,7 @@ void Shell::parse_csi(const std::string& seq) {
         } else if (n == 39) {
           fg_ = kTheme.text_primary;
         } else if (n == 49) {
-          bg_ = kTheme.bg_dark;
+          bg_ = kTheme.bg_base;
         } else if (n == 38 && i + 2 < ps.size() && ps[i + 1] == 5) {
           fg_ = ansi16(ps[i + 2] & 15);
           i += 2;

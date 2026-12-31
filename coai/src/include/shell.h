@@ -11,7 +11,7 @@ class Shell {
   struct Cell {
     char32_t ch = U' ';
     Rgb fg = kTheme.text_primary;
-    Rgb bg = kTheme.bg_dark;
+    Rgb bg = kTheme.bg_base;
   };
 
   Shell() = default;
@@ -65,5 +65,5 @@ class Shell {
   std::string esc_;
   int esc_state_ = 0;  // 0 ground, 1 esc, 2 csi
   Rgb fg_ = kTheme.text_primary;
-  Rgb bg_ = kTheme.bg_dark;
+  Rgb bg_ = kTheme.bg_base;
 };

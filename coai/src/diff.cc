@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <sstream>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -396,6 +397,18 @@ void DiffView::select(size_t i) {
   if (i >= files_.size()) return;
   sel_ = i;
   load(i, {}, {});
+}
+
+std::string DiffView::disk_path(size_t i) const {
+  if (i >= files_.size()) return {};
+  const std::string& p = files_[i].path;
+  if (p.empty()) return p;
+  struct stat st {};
+  if (stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode)) return p;
+  std::string root = git_root();
+  if (root.empty()) return p;
+  if (!p.empty() && p[0] == '/') return p;
+  return root + "/" + p;
 }
 
 void DiffView::load_path(const std::string& path, const std::vector<std::string>& buf_lines) {

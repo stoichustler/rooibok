@@ -227,6 +227,7 @@ void clip_put_syn(Term& term, int y, int x, int max_w, const std::string& s, con
     }
     if (col + rw > max_w) break;
     Rgb fg = i < tok.size() ? syn_color(tok[i]) : fg0;
+    if (i < tok.size() && (tok[i] == Syn::Heading || tok[i] == Syn::Keyword)) fg = syn_color(Syn::Code);
     bool bold = i < tok.size() && syn_bold(tok[i]);
     char enc[4];
     size_t en = utf8_encode(cp, enc);
@@ -236,10 +237,13 @@ void clip_put_syn(Term& term, int y, int x, int max_w, const std::string& s, con
   }
 }
 
+const char kReplyIcon[] = "";
+
 struct AgentVis {
   std::string s;
   bool user = false;
   bool chip = false;
+  bool lead = false;
   std::vector<Syn> tok;
 };
 
@@ -265,6 +269,7 @@ std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w)
     } else {
       size_t p = 0;
       const std::string& text = t.text;
+      bool lead = true;
       for (;;) {
         size_t nl = text.find('\n', p);
         std::string line = text.substr(p, nl == std::string::npos ? nl : nl - p);
@@ -277,13 +282,17 @@ std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w)
           AgentVis v;
           v.s = std::move(seg.s);
           v.tok = std::move(seg.tok);
+          if (lead && !v.s.empty()) {
+            v.lead = true;
+            lead = false;
+          }
           lines.push_back(std::move(v));
         }
         if (nl == std::string::npos) break;
         p = nl + 1;
       }
     }
-    lines.push_back({});
+    if (!t.user) lines.push_back({});
   }
   return lines;
 }
@@ -536,6 +545,17 @@ std::vector<std::string> file_slice(const std::string& path, int center_line, in
   }
   if (out.empty() && !line.empty()) out.push_back(line);
   return out;
+}
+
+void draw_agent_wait(Term& term, int y, int x, Rgb bg) {
+  timespec ts {};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  int ms = static_cast<int>(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+  static const char32_t kSpin[] = {U'○', U'◔', U'◐', U'◕', U'●', U'◕', U'◐', U'◔'};
+  int n = static_cast<int>(sizeof(kSpin) / sizeof(kSpin[0]));
+  term.put(y, x, U' ', kTheme.accent, bg);
+  term.put(y, x + 1, kSpin[(ms / 120) % n], kTheme.accent, bg);
+  term.put(y, x + 2, U' ', kTheme.accent, bg);
 }
 
 void draw_run_bar(Term& term, int y) {
@@ -2302,8 +2322,13 @@ void Editor::draw_find_popup() {
     const int inner_h = content.h - 2;
     if (!finder_.empty() && find_sel_ < finder_.size() && inner_w > 0) {
       const FindHit& h = finder_.hit(find_sel_);
-      auto lines = file_slice(h.path, h.line > 0 ? h.line : 1, inner_h);
-      int start = h.line > 0 ? std::max(1, h.line - inner_h / 2) : 1;
+      if (find_preview_sel_ != find_sel_) {
+        find_preview_off_ = 0;
+        find_preview_sel_ = find_sel_;
+      }
+      int start = (h.line > 0 ? std::max(1, h.line - inner_h / 2) : 1) + find_preview_off_;
+      if (start < 1) start = 1;
+      auto lines = file_slice(h.path, start + inner_h / 2, inner_h);
       for (int i = 0; i < inner_h && i < static_cast<int>(lines.size()); ++i) {
         int lineno = start + i;
         bool here = h.line > 0 && lineno == h.line;
@@ -2340,10 +2365,8 @@ void Editor::draw_shell_popup() {
   int tx, ty, inner_w, inner_h;
   shell_inner(term_.rows(), term_.cols(), &b, &tx, &ty, &inner_w, &inner_h);
   if (b.w < 8 || b.h < 5) return;
-  const Rgb bg = kTheme.bg_dark;
   const Rgb bar = kTheme.bg_raised;
   const Rgb border = kTheme.accent;
-  for (int i = 0; i < b.h; ++i) term_.fill_row(b.y + i, b.x, b.w, bg);
   if (shell_.rows() != inner_h || shell_.cols() != inner_w) shell_.resize(inner_h, inner_w);
 
   draw_shell_rail(term_, b.y, b.x, b.w, border, bar, true);
@@ -2354,7 +2377,7 @@ void Editor::draw_shell_popup() {
     *x += w;
   };
   int px = b.x + 2;
-  rail_put(&px, "  TERM ", kTheme.bg_dark, border);
+  rail_put(&px, "  TERM ", border, bar);
   const char* sh = std::getenv("SHELL");
   if (!sh || !sh[0]) sh = "/bin/sh";
   const char* slash = std::strrchr(sh, '/');
@@ -2457,48 +2480,61 @@ void Editor::draw_agent() {
   const Rgb bg = kTheme.bg_dark;
   draw_box_frame(term_, reply, " RESPOND ", border, bg);
   draw_box_frame(term_, prompt, nullptr, border, bg);
+  const Rgb ask_fg = syn_color(Syn::Type);
+  const Rgb reply_fg = kTheme.text_primary;
 
   const int inner_w = reply.w - 2;
   const int reply_h = reply.h - 2;
   int reply_y = reply.y + 1;
-  const int tx = reply.x + 2;  // same column as title " respond "
+  const int tx = reply.x + 3;
   const int wrap_w = agent_wrap_w(reply.w);
 
+  const bool waiting = agent_.busy();
+  if (waiting) draw_agent_wait(term_, reply.y, reply.x + 2 + 8, bg);
   auto lines = vis_agent(agent_.turns(), wrap_w);
-  int max_top = static_cast<int>(lines.size()) - reply_h;
+  if (waiting) {
+    lines.erase(std::remove_if(lines.begin(), lines.end(),
+                               [](const AgentVis& v) { return !v.user; }),
+                lines.end());
+  }
+  int vis_h = reply_h;
+  if (vis_h < 1) vis_h = 1;
+  int max_top = static_cast<int>(lines.size()) - vis_h;
   if (max_top < 0) max_top = 0;
   int top = agent_.scroll();
-  if (agent_.busy()) top = max_top;
+  if (waiting) top = max_top;
   if (top < 0) top = 0;
   if (top > max_top) top = max_top;
 
   int a = agent_sel_a_, bb = agent_sel_b_;
   if (a > bb) std::swap(a, bb);
-  int last_text = -1;
-  for (int i = static_cast<int>(lines.size()) - 1; i >= 0; --i) {
-    if (!lines[static_cast<size_t>(i)].s.empty() || lines[static_cast<size_t>(i)].user) {
-      last_text = i;
-      break;
-    }
-  }
-  timespec ts {};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  bool caret_on = ((ts.tv_sec * 1000 + ts.tv_nsec / 1000000) / 400) % 2 == 0;
-  for (int i = 0; i < reply_h; ++i) {
+  for (int i = 0; i < vis_h; ++i) {
     int li = top + i;
     int y = reply_y + i;
-    bool hi = a >= 0 && li >= a && li <= bb;
+    bool hi = !waiting && a >= 0 && li >= a && li <= bb;
     Rgb row_bg = hi ? kTheme.bg_light : bg;
     if (hi) term_.fill_row(y, reply.x + 1, inner_w, row_bg);
     if (li < 0 || li >= static_cast<int>(lines.size())) continue;
     const AgentVis& v = lines[static_cast<size_t>(li)];
     int text_x = tx;
-    int text_w = inner_w - 1;
-    if (!v.user && !v.s.empty()) {
-      term_.put(y, reply.x + 1, U'│', kTheme.gray_dim, row_bg);
+    int text_w = inner_w - 2;
+    if (!v.user) {
+      int ix = reply.x + 2;
+      int iw = display_width(kReplyIcon, std::strlen(kReplyIcon));
+      if (iw < 1) iw = 1;
+      if (v.lead) {
+        clip_put(term_, y, ix, iw, kReplyIcon, reply_fg, row_bg, false);
+        text_x = ix + iw + 1;
+        text_w = reply.x + 1 + inner_w - text_x;
+        if (text_w < 1) text_w = 1;
+      } else if (!v.s.empty()) {
+        text_x = ix + iw + 1;
+        text_w = reply.x + 1 + inner_w - text_x;
+        if (text_w < 1) text_w = 1;
+      }
     }
     if (v.chip) {
-      draw_sel_chip(term_, y, text_x, text_w, v.s, kTheme.accent, row_bg);
+      draw_sel_chip(term_, y, text_x, text_w, v.s, ask_fg, row_bg);
     } else if (v.user) {
       int ix = text_x + 2;
       int iw = text_w - 2;
@@ -2506,25 +2542,18 @@ void Editor::draw_agent() {
         ix = text_x;
         iw = text_w;
       }
-      clip_put(term_, y, ix, iw, v.s, kTheme.text_secondary, row_bg, false);
+      clip_put(term_, y, ix, iw, v.s, ask_fg, row_bg, false);
     } else if (!v.tok.empty()) {
-      clip_put_syn(term_, y, text_x, text_w, v.s, v.tok, kTheme.text_primary, row_bg);
+      clip_put_syn(term_, y, text_x, text_w, v.s, v.tok, reply_fg, row_bg);
     } else {
-      clip_put(term_, y, text_x, text_w, v.s, kTheme.text_primary, row_bg, false);
-    }
-    if (agent_.busy() && caret_on && li == last_text) {
-      int cw = display_width(v.s, v.s.size());
-      if (v.chip) cw = std::min(display_width(v.s, v.s.size()) + 2, text_w);
-      int cx = text_x + cw;
-      if (cx < reply.x + inner_w) term_.put(y, cx, U'▏', kTheme.accent, row_bg);
+      clip_put(term_, y, text_x, text_w, v.s, reply_fg, row_bg, false);
     }
   }
 
   std::string q = std::string(kCmdPrefix) + agent_.draft();
-  if (agent_.busy()) q = std::string(kCmdPrefix) + "(streaming)";
-  else if (!agent_.error().empty() && agent_.draft().empty())
+  if (!agent_.busy() && !agent_.error().empty() && agent_.draft().empty())
     q = std::string(kCmdPrefix) + agent_.error();
-  clip_put(term_, prompt.y + 1, prompt.x + 1, prompt.w - 2, q, kTheme.text_primary, bg, false);
+  clip_put(term_, prompt.y + 1, prompt.x + 1, prompt.w - 2, q, ask_fg, bg, false);
 }
 
 void Editor::open_agent() {
@@ -2819,6 +2848,9 @@ void Editor::open_find(Finder::Mode mode) {
   finder_.open("", mode);
   find_sel_ = 0;
   find_top_ = 0;
+  find_click_idx_ = static_cast<size_t>(-1);
+  find_preview_off_ = 0;
+  find_preview_sel_ = static_cast<size_t>(-1);
   mode_ = Mode::Find;
 }
 
@@ -2827,6 +2859,9 @@ void Editor::open_find_buffer() {
   finder_.open_buffer(buf_.path(), buf_.lines());
   find_sel_ = 0;
   find_top_ = 0;
+  find_click_idx_ = static_cast<size_t>(-1);
+  find_preview_off_ = 0;
+  find_preview_sel_ = static_cast<size_t>(-1);
   mode_ = Mode::Find;
 }
 
@@ -2972,16 +3007,59 @@ bool Editor::handle_find_mouse() {
     int bottom = term_.rows() - kPadV - kFooter;
     list.h = bottom - list.y;
   }
-  bool in_list = m.x >= list.x && m.x < list.x + list.w && m.y >= list.y && m.y < list.y + list.h;
+  auto in_inner = [&](const Box& b) {
+    return m.x > b.x && m.x < b.x + b.w - 1 && m.y > b.y && m.y < b.y + b.h - 1;
+  };
+  bool in_list = in_inner(list);
+  bool in_preview = in_inner(content);
+  if (m.button == 64 || m.button == 65) {
+    if (in_preview) {
+      if (finder_.empty() || find_sel_ >= finder_.size()) return true;
+      const FindHit& h = finder_.hit(find_sel_);
+      int inner_h = content.h - 2;
+      if (inner_h < 1) inner_h = 1;
+      if (find_preview_sel_ != find_sel_) {
+        find_preview_off_ = 0;
+        find_preview_sel_ = find_sel_;
+      }
+      int base = h.line > 0 ? std::max(1, h.line - inner_h / 2) : 1;
+      if (m.button == 64) {
+        if (base + find_preview_off_ > 1) --find_preview_off_;
+      } else {
+        int start = base + find_preview_off_;
+        if (start < 1) start = 1;
+        auto lines = file_slice(h.path, start + inner_h / 2, inner_h);
+        if (static_cast<int>(lines.size()) >= inner_h) ++find_preview_off_;
+      }
+      return true;
+    }
+    if (!in_list) return true;
+    if (m.button == 64) {
+      if (find_sel_ > 0) --find_sel_;
+    } else if (!finder_.empty() && find_sel_ + 1 < finder_.size()) {
+      ++find_sel_;
+    }
+    return true;
+  }
   if (!in_list) return true;
-  if (m.button == 64) {
-    if (find_sel_ > 0) --find_sel_;
-    return true;
+  if (m.button != 0 || !m.press || m.motion) return true;
+  int row = m.y - (list.y + 1);
+  int inner_h = list.h - 2;
+  if (row < 0 || row >= inner_h) return true;
+  size_t idx = static_cast<size_t>(find_top_ + row);
+  if (idx >= finder_.size()) return true;
+  timespec now {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  bool dbl = idx == find_click_idx_;
+  if (dbl) {
+    long ms = (now.tv_sec - find_click_ts_.tv_sec) * 1000L +
+              (now.tv_nsec - find_click_ts_.tv_nsec) / 1000000L;
+    dbl = ms >= 0 && ms < 400;
   }
-  if (m.button == 65) {
-    if (!finder_.empty() && find_sel_ + 1 < finder_.size()) ++find_sel_;
-    return true;
-  }
+  find_sel_ = idx;
+  find_click_idx_ = idx;
+  find_click_ts_ = now;
+  if (dbl) return open_find_hit();
   return true;
 }
 
@@ -3011,6 +3089,8 @@ bool Editor::handle_find(int k) {
       finder_.set_query(q);
       find_sel_ = 0;
       find_top_ = 0;
+      find_preview_off_ = 0;
+      find_preview_sel_ = static_cast<size_t>(-1);
     }
     return true;
   }
@@ -3022,6 +3102,8 @@ bool Editor::handle_find(int k) {
     finder_.set_query(q);
     find_sel_ = 0;
     find_top_ = 0;
+    find_preview_off_ = 0;
+    find_preview_sel_ = static_cast<size_t>(-1);
     return true;
   }
   return true;
@@ -5411,11 +5493,13 @@ bool Editor::open_diff_file() {
   }
   const DiffFile& f = diff_.file(diff_.sel());
   if (f.status != 'D') {
-    if (buf_.dirty() && buf_.path() != f.path) {
+    std::string p = diff_.disk_path(diff_.sel());
+    if (p.empty()) p = f.path;
+    if (buf_.dirty() && buf_.path() != p && buf_.path() != f.path) {
       msg_ = "no write since last change";
       return true;
     }
-    open(f.path);
+    open(p);
     row_ = col_ = 0;
     top_ = left_ = 0;
   }

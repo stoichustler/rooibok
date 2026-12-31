@@ -34,6 +34,7 @@ class DiffView {
   const std::string& error() const { return err_; }
   size_t size() const { return files_.size(); }
   const DiffFile& file(size_t i) const { return files_[i]; }
+  std::string disk_path(size_t i) const;
   const std::vector<std::string>& commits() const { return commits_; }
   const std::vector<DiffRow>& rows() const { return rows_; }
   int first_change() const;

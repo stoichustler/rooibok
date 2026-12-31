@@ -1,14 +1,8 @@
-#include "agent.h"
+#include "grok.h"
 
-#include <cerrno>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
 #include <fstream>
-#include <signal.h>
 #include <sstream>
-#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -30,43 +24,6 @@ std::string json_escape(const std::string& s) {
       o += static_cast<char>(c);
   }
   return o;
-}
-
-std::string extract_delta(const std::string& chunk) {
-  std::string out;
-  size_t i = 0;
-  while (true) {
-    size_t p = chunk.find("\"content\"", i);
-    if (p == std::string::npos) break;
-    p = chunk.find(':', p);
-    if (p == std::string::npos) break;
-    ++p;
-    while (p < chunk.size() && (chunk[p] == ' ' || chunk[p] == '\t')) ++p;
-    if (p >= chunk.size() || chunk[p] != '"') {
-      i = p;
-      continue;
-    }
-    ++p;
-    while (p < chunk.size() && chunk[p] != '"') {
-      if (chunk[p] == '\\' && p + 1 < chunk.size()) {
-        char n = chunk[p + 1];
-        if (n == 'n')
-          out += '\n';
-        else if (n == 't')
-          out += '\t';
-        else if (n == 'r')
-          out += '\r';
-        else
-          out += n;
-        p += 2;
-        continue;
-      }
-      out += chunk[p];
-      ++p;
-    }
-    i = p + 1;
-  }
-  return out;
 }
 
 std::string toml_quoted(const std::string& src, const char* key) {
@@ -130,54 +87,52 @@ GrokCfg grok_cfg() {
 
 }  // namespace
 
-Agent::~Agent() { abort(); }
-
-void Agent::scroll_by(int n, int view_h) {
-  (void)view_h;
-  scroll_ += n;
-  if (scroll_ < 0) scroll_ = 0;
+std::string grok_delta(const std::string& chunk) {
+  std::string out;
+  size_t i = 0;
+  while (true) {
+    size_t p = chunk.find("\"content\"", i);
+    if (p == std::string::npos) break;
+    p = chunk.find(':', p);
+    if (p == std::string::npos) break;
+    ++p;
+    while (p < chunk.size() && (chunk[p] == ' ' || chunk[p] == '\t')) ++p;
+    if (p >= chunk.size() || chunk[p] != '"') {
+      i = p;
+      continue;
+    }
+    ++p;
+    while (p < chunk.size() && chunk[p] != '"') {
+      if (chunk[p] == '\\' && p + 1 < chunk.size()) {
+        char n = chunk[p + 1];
+        if (n == 'n')
+          out += '\n';
+        else if (n == 't')
+          out += '\t';
+        else if (n == 'r')
+          out += '\r';
+        else
+          out += n;
+        p += 2;
+        continue;
+      }
+      out += chunk[p];
+      ++p;
+    }
+    i = p + 1;
+  }
+  return out;
 }
 
-void Agent::abort() {
-  if (fd_ >= 0) {
-    close(fd_);
-    fd_ = -1;
-  }
-  if (pid_ > 0) {
-    kill(pid_, SIGTERM);
-    int st = 0;
-    waitpid(pid_, &st, 0);
-    pid_ = -1;
-  }
-  if (!req_path_.empty()) {
-    unlink(req_path_.c_str());
-    req_path_.clear();
-  }
-}
-
-void Agent::send(const std::string& user, const std::string& context) {
-  if (user.empty() || busy()) return;
-  err_.clear();
-  acc_.clear();
-  scroll_ = 0;
-  AgentTurn u;
-  u.user = true;
-  u.text = user;
-  turns_.push_back(u);
-  AgentTurn a;
-  a.user = false;
-  turns_.push_back(a);
-
+bool grok_start(const std::string& user, const std::string& context, GrokReq* out) {
   GrokCfg cfg = grok_cfg();
   if (cfg.base.empty()) {
-    err_ = "set COAI_BASE_URL or XAI_API_KEY";
-    turns_.back().text = err_;
-    return;
+    out->err = "set COAI_BASE_URL or XAI_API_KEY";
+    return false;
   }
   if (cfg.key.empty()) {
-    err_ = "set XAI_API_KEY (or COAI_API_KEY)";
-    turns_.back().text = err_;
-    return;
+    out->err = "set XAI_API_KEY (or COAI_API_KEY)";
+    return false;
   }
 
   std::string url = cfg.base;
@@ -200,9 +155,8 @@ void Agent::send(const std::string& user, const std::string& context) {
   char tmp[] = "/tmp/coaiXXXXXX";
   int tfd = mkstemp(tmp);
   if (tfd < 0) {
-    err_ = "tmp failed";
-    turns_.back().text = err_;
-    return;
+    out->err = "tmp failed";
+    return false;
   }
   ssize_t wr = write(tfd, body.data(), body.size());
   (void)wr;
@@ -211,18 +165,16 @@ void Agent::send(const std::string& user, const std::string& context) {
   int fds[2];
   if (pipe(fds) < 0) {
     unlink(tmp);
-    err_ = "pipe failed";
-    turns_.back().text = err_;
-    return;
+    out->err = "pipe failed";
+    return false;
   }
   pid_t pid = fork();
   if (pid < 0) {
     close(fds[0]);
     close(fds[1]);
     unlink(tmp);
-    err_ = "fork failed";
-    turns_.back().text = err_;
-    return;
+    out->err = "fork failed";
+    return false;
   }
   if (pid == 0) {
     close(fds[0]);
@@ -242,40 +194,8 @@ void Agent::send(const std::string& user, const std::string& context) {
     _exit(127);
   }
   close(fds[1]);
-  int fl = fcntl(fds[0], F_GETFL, 0);
-  if (fl >= 0) fcntl(fds[0], F_SETFL, fl | O_NONBLOCK);
-  fd_ = fds[0];
-  pid_ = pid;
-  req_path_ = tmp;
-}
-
-void Agent::pump() {
-  if (fd_ < 0) return;
-  char buf[4096];
-  for (;;) {
-    ssize_t n = ::read(fd_, buf, sizeof(buf));
-    if (n > 0) {
-      acc_.append(buf, static_cast<size_t>(n));
-      std::string d = extract_delta(std::string(buf, static_cast<size_t>(n)));
-      if (!d.empty() && !turns_.empty() && !turns_.back().user) turns_.back().text += d;
-      continue;
-    }
-    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-      int st = 0;
-      if (pid_ > 0) waitpid(pid_, &st, 0);
-      pid_ = -1;
-      close(fd_);
-      fd_ = -1;
-      if (!req_path_.empty()) {
-        unlink(req_path_.c_str());
-        req_path_.clear();
-      }
-      if (!turns_.empty() && !turns_.back().user && turns_.back().text.empty()) {
-        if (!acc_.empty()) turns_.back().text = acc_;
-        else turns_.back().text = "(no reply)";
-      }
-      return;
-    }
-    break;
-  }
+  out->fd = fds[0];
+  out->pid = pid;
+  out->path = tmp;
+  return true;
 }

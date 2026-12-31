@@ -218,6 +218,10 @@ class Editor {
   Finder finder_;
   size_t find_sel_ = 0;
   int find_top_ = 0;
+  size_t find_click_idx_ = static_cast<size_t>(-1);
+  timespec find_click_ts_{};
+  int find_preview_off_ = 0;
+  size_t find_preview_sel_ = static_cast<size_t>(-1);
   Shell shell_;
   int shell_sel_ay_ = -1;
   int shell_sel_ax_ = 0;
