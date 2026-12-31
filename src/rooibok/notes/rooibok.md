@@ -29,10 +29,9 @@ Read in this order. Each file's "Next" points at the following one.
 | 2 | this file | Status + index | [../README.md](../README.md) |
 | 3 | [../README.md](../README.md) | Userspace virt tree, `kstats -v` | [rust.md](rust.md) |
 | 4 | [rust.md](rust.md) | Rust vs C++, FIDL, vDSO vs libc | [../bin/guest/README.md](../bin/guest/README.md) |
-| 5 | [../bin/guest/README.md](../bin/guest/README.md) | CLI (`rbk`) → GuestManager FIDL | [../bin/guest_manager_rs/README.md](../bin/guest_manager_rs/README.md) |
-| 6 | [../bin/guest_manager_rs/README.md](../bin/guest_manager_rs/README.md) | WIP Rust manager (not production) | [../bin/rbk/README.md](../bin/rbk/README.md) |
-| 7 | [../bin/rbk/README.md](../bin/rbk/README.md) | In-VMM Rooibok extras (mmio, IVC) | [../bin/aibox/README.md](../bin/aibox/README.md) |
-| 8 | [../bin/aibox/README.md](../bin/aibox/README.md) | Host `llama` / `llmd` | aibox `meta/` chain below |
+| 5 | [../bin/guest/README.md](../bin/guest/README.md) | CLI (`rbk`) → GuestManager FIDL | [../bin/rbk/README.md](../bin/rbk/README.md) |
+| 6 | [../bin/rbk/README.md](../bin/rbk/README.md) | In-VMM Rooibok extras (mmio, IVC) | [../bin/aibox/README.md](../bin/aibox/README.md) |
+| 7 | [../bin/aibox/README.md](../bin/aibox/README.md) | Host `llama` / `llmd` | aibox `meta/` chain below |
 
 Code that has no dedicated note (open after `rust.md` if that is the topic):
 
@@ -45,10 +44,8 @@ Code that has no dedicated note (open after `rust.md` if that is the topic):
 
 Side paths (not on the main chain):
 
-- Guests: [debian](../packages/debian_guest/README.md) → [debos](../packages/debian_guest/debos/README.md), [termina](../packages/termina_guest/README.md)
-- Guest firmware blobs: [arm64 dts](../bin/vmm/arch/arm64/dts/README.md), [x64 asl](../bin/vmm/arch/x64/asl/README.md)
-- virtio-net FFI: [virtio_net](../bin/vmm/device/virtio_net/README.md)
-- vsock tests: [virtio_vsock_test_util](../tests/virtio_vsock_test_util/README.md)
+- Guest firmware blobs: [arm64 dts](../bin/vmm/arch/arm64/dts/README.md)
+- vsock: [virtio_vsock](../bin/vmm/device/virtio_vsock/)
 
 AIbox learning notes (from [aibox README](../bin/aibox/README.md)):
 

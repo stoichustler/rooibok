@@ -2024,15 +2024,13 @@ assembly_input_bundle("pkgfs_disable_executability_restrictions") {
 #
 assembly_input_bundle("virtualization_support") {
   if (current_cpu != "riscv64") {
-    bootfs_packages = [ "//src/rooibok/bin/vmm_launcher" ]
-    bootstrap_shards = [ "//src/rooibok/bin/vmm_launcher/meta/vmm_launcher.bootstrap_shard.cml" ]
     if (rooibok_headless_virt) {
-      bootfs_packages += [
+      bootfs_packages = [
         "//src/rooibok/bin/guest_manager:rooibok_vmm",
         "//src/rooibok/packages/rooibok_aibox:aibox_guest",
         "//src/rooibok/packages/rooibok_uos:uos_guest",
       ]
-      bootstrap_shards += [ "//src/rooibok/bin/guest_manager/meta/rooibok_vmm.bootstrap_shard.cml" ]
+      bootstrap_shards = [ "//src/rooibok/bin/guest_manager/meta/rooibok_vmm.bootstrap_shard.cml" ]
       base_packages = [ "//src/rooibok/bin/guest:guest_package" ]
       shell_commands = [
         {

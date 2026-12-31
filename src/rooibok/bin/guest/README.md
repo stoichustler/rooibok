@@ -1,6 +1,6 @@
 # Fuchsia Guest Tool
 
-Prev: [../../notes/rust.md](../../notes/rust.md). Next: [../guest_manager_rs/README.md](../guest_manager_rs/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md).
+Prev: [../../notes/rust.md](../../notes/rust.md). Next: [../rbk/README.md](../rbk/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md).
 
 The binary is `rbk` (`output_name = "rbk"` in `BUILD.gn`). Upstream names below (`guest launch`, …) are the Fuchsia CLI; Rooibok maps them to `kick` / `info` / `vcon` / `halt` / `jolt` in `src/main.rs`.
 

@@ -11,25 +11,16 @@ group("tests") {
   deps = [
     ":device_unittests_package",
     "tests",
-    "virtio_balloon:tests",
     "virtio_block:tests",
     "virtio_console:tests",
-    "virtio_input:tests",
-    "virtio_mem:tests",
-    "virtio_sound:tests",
     "virtio_vsock:tests",
   ]
 }
 
 group("components") {
   deps = [
-    "virtio_balloon:virtio_balloon_component",
     "virtio_block:virtio_block_component",
     "virtio_console:virtio_console_component",
-    "virtio_input:virtio_input_component",
-    "virtio_mem:virtio_mem_component",
-    "virtio_rng:virtio_rng_component",
-    "virtio_sound:virtio_sound_component",
     "virtio_vsock:virtio_vsock_cmp",
   ]
 }

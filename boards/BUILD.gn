@@ -10,29 +10,17 @@ group("boards") {
   deps = [ ":$target_cpu" ]
 }
 
-if (target_cpu == "x64") {
-  group("x64") {
-    testonly = true
-    deps = [
-      "//boards/pkvm:x64",
-      "//boards/x64",
-      "//boards/x64:reduced_perf_variation",
-      "//boards/x64:x64_bibs",
-    ]
-  }
-} else if (target_cpu == "arm64") {
+if (target_cpu == "arm64") {
   group("arm64") {
     testonly = true
     deps = [
-      "//boards/arm64",
-      "//boards/pkvm:arm64",
-      "//boards/qemu-arm64",
-      "//boards/vim3",
-      "//boards/vim3:vim3_bibs",
+      "//boards/kedge2",
+      "//boards/rooibok-qemu-arm64",
     ]
   }
-} else if (target_cpu == "riscv64") {
-  group("riscv64") {
-    deps = [ "//boards/riscv64" ]
+} else {
+  group(target_cpu) {
+    testonly = true
+    deps = []
   }
 }

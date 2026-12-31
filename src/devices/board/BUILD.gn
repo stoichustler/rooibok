@@ -5,25 +5,10 @@
 group("drivers") {
   testonly = true
   deps = [
-    "drivers/astro",
-    "drivers/astro/post-init",
-    "drivers/crosvm:package",
     "drivers/integration-test",
     "drivers/kedge2",
-    "drivers/machina",
-    "drivers/nelson",
-    "drivers/nelson/post-init",
     "drivers/qemu-arm64",
-    "drivers/qemu-riscv64",
-    "drivers/sherlock",
-    "drivers/sherlock:sherlock-factory",
-    "drivers/sherlock/post-init",
-    "drivers/vim3-devicetree:bazel_package",
   ]
-
-  if (current_cpu == "x64") {
-    deps += [ "drivers/x86:platform-bus-x86" ]
-  }
 }
 
 group("tests") {

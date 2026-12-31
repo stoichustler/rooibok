@@ -1,6 +1,6 @@
 # Rooibok Hyper Drivers
 
-Prev: [../guest_manager_rs/README.md](../guest_manager_rs/README.md). Next: [../aibox/README.md](../aibox/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md).
+Prev: [../guest/README.md](../guest/README.md). Next: [../aibox/README.md](../aibox/README.md). Hub: [../../notes/rooibok.md](../../notes/rooibok.md).
 
 C++ compiled into the VMM (`bin/vmm/BUILD.gn` `lib` sources). Not a separate component.
 

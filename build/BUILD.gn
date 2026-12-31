@@ -198,8 +198,7 @@ group("non_hermetic_deps") {
   visibility += [
     "//build/assembly/*",
     "//build/testing:*",
-    "//products/bringup:*",
-    "//products/core:*",
+    "//products/rooibok:*",
     "//products/zedboot:*",
   ]
 
@@ -317,12 +316,7 @@ group("non_hermetic_deps") {
   ]
 
   # Products which use Bazel-based assembly have non-hermetic outputs
-  visibility += [
-    "//products/microfuchsia:*",
-    "//products/minimal:*",
-    "//products/terminal:*",
-    "//products/workbench:*",
-  ]
+  visibility += [ "//products/rooibok:*" ]
 
   # FIXME(https://fxbug.dev/42072939): //build/packages/prebuilt_packages.gni
   # needs `hermetic_action_ignored_prefixes`. Remove these entries when
@@ -381,14 +375,6 @@ group("non_hermetic_deps") {
   # emulator_support_assembly_input_bundle()
   visibility += [ "//src/microfuchsia:*" ]
 
-  # Starnix VM-backed tests, which use //boards.
-  visibility += [
-    "//bundles/buildbot/virtualization:starnix_linux_vm_bundle.assembled_system.image_assembler",
-    "//bundles/buildbot/virtualization:starnix_linux_vm_bundle.assembled_system.product_assembler",
-    "//bundles/buildbot/virtualization:starnix_linux_vm_bundle.product_configuration",
-    "//bundles/buildbot/virtualization:starnix_linux_vm_bundle_product_bundle",
-    "//bundles/buildbot/virtualization:starnix_linux_vm_bundle_transfer_manifest",
-  ]
 }
 
 # Build targets that use the legacy zx_library and zx_host_tool templates

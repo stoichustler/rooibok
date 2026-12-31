@@ -13,13 +13,11 @@ rooibok-sdk
 ```
 
 - [x] QEMU ARM64
-- [ ] Radax Zero 3W
+- [x] Khadas Edge2 (8G RAM, 32G eMMC)
 
 - [x] llama2.c port on rooibok
 
 ## Architecture
-
-- [x] Khadas Edge2 (8G RAM, 32G eMMC)
 
 <img src="meta/rooibok-architecture.svg" alt="Rooibok architecturek" width="920">
 

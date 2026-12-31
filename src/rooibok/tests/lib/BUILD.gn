@@ -164,55 +164,6 @@ source_set("test_main") {
   ]
 }
 
-source_set("lib") {
-  visibility = [
-    "//src/storage/f2fs/test/compatibility/*",
-    "//src/rooibok/tests/*",
-  ]
-  testonly = true
-  sources = [
-    "enclosed_guest.cc",
-    "enclosed_guest.h",
-    "guest_test.h",
-  ]
-
-  deps = [
-    ":backtrace_watchdog",
-    ":guest_console",
-    ":guest_constants",
-    ":periodic_logger",
-    ":socket_logger",
-    "//sdk/fidl/fuchsia.element:fuchsia.element_hlcpp",
-    "//sdk/fidl/fuchsia.kernel:fuchsia.kernel_hlcpp",
-    "//sdk/fidl/fuchsia.logger:fuchsia.logger_hlcpp",
-    "//sdk/fidl/fuchsia.net.virtualization:fuchsia.net.virtualization_hlcpp",
-    "//sdk/fidl/fuchsia.scheduler:fuchsia.scheduler_hlcpp",
-    "//sdk/fidl/fuchsia.sysinfo:fuchsia.sysinfo_hlcpp",
-    "//sdk/fidl/fuchsia.sysmem:fuchsia.sysmem_hlcpp",
-    "//sdk/fidl/fuchsia.tracing.provider:fuchsia.tracing.provider_hlcpp",
-    "//sdk/fidl/fuchsia.ui.input3:fuchsia.ui.input3_hlcpp",
-    "//sdk/fidl/fuchsia.vulkan.loader:fuchsia.vulkan.loader_hlcpp",
-    "//sdk/lib/fit-promise",
-    "//sdk/lib/sys/component/cpp/testing:cpp",
-    "//src/lib/testing/loop_fixture",
-    "//src/rooibok/lib/guest_config",
-    "//third_party/googletest:gmock",
-    "//zircon/system/ulib/zx",
-  ]
-  public_deps = [
-    ":fake_memory_pressure_provider",
-    ":fake_netstack",
-    "//sdk/lib/async:async-cpp",
-    "//sdk/lib/async-loop:async-loop-cpp",
-    "//sdk/lib/async-loop:async-loop-default",
-    "//src/rooibok/lib/grpc",
-    "//src/rooibok/lib/vsh:client",
-    "//src/rooibok/third_party/vm_tools:vm_cc_proto",
-    "//third_party/googletest:gtest",
-    "//zircon/system/ulib/zx",
-  ]
-}
-
 fuchsia_unittest_package("guest_unit_tests") {
   deps = [ ":unit_tests" ]
 }

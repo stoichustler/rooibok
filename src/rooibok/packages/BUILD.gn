@@ -18,13 +18,8 @@ executable("guest_package_bin") {
 }
 
 group("packages") {
-  testonly = true
-
   deps = [
-    "debian_guest",
     "rooibok_aibox",
     "rooibok_uos",
-    "termina_guest",
-    "zircon_guest",
   ]
 }

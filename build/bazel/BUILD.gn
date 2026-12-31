@@ -94,12 +94,9 @@ group("tests") {
 group("bazel_action_allowlist") {
   # Bazel assembly
   visibility = [
-    "//boards/pkvm:*",
-    "//boards/vim3:*",
-    "//products/microfuchsia:*",
-    "//products/minimal:*",
-    "//products/terminal:*",
-    "//products/workbench:*",
+    "//boards/kedge2:*",
+    "//boards/rooibok-qemu-arm64:*",
+    "//products/rooibok:*",
     "//products/zedboot:*",
   ]
 
@@ -123,7 +120,7 @@ group("bazel_action_allowlist") {
   visibility += [ "//local/*" ]
 
   visibility += [
-    "//boards/vim3:bazel_drivers",
+    "//boards/kedge2:*",
     "//examples/assembly/*",
     "//examples/drivers:bazel_test_packages.bazel_build",
     "//examples/drivers/simple/dfv2:bazel_package.bazel_build",

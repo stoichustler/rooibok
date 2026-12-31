@@ -14,13 +14,10 @@ Rooibok-specific Rust is gated with `#[cfg(rooibok)]` plus a GN `config()` that 
 |------|------|
 | `bin/guest` (`rbk`) | Host CLI. Connects to a guest manager over FIDL. |
 | `lib/cli`, `lib/cli/args` | Shared CLI logic and guest-type routing. |
-| `bin/guest_manager_rs` | WIP Rust rewrite of guest manager. Debian package only, `testonly`. |
-| `bin/vmm_launcher` | Spawns VMM children and forwards `GuestLifecycle`. Unused by production `rooibok_vmm`. |
-| `bin/vmm/device/virtio_*` | Out-of-process virtio devices (block, console, balloon, vsock, rng, input, mem, sound, net). |
+| `bin/vmm/device/virtio_*` | Out-of-process virtio devices (block, console, vsock). |
 | `lib/virtio-device` | Descriptor-ring helpers (device side only). |
 | `lib/machina-virtio-device` | FIDL + trap + guest-memory wrappers for those devices. |
 | `lib/qcow` | QCOW image reader, used by virtio-block. |
-| `tests/*_test_util` | Guest-side helpers for virtio tests. |
 
 Production guest control is C++:
 

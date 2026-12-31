@@ -10,6 +10,8 @@
 # Board knobs live in make/<board>.mk. Adding a board is a new file there.
 # Does not put SDK files or symlinks in the source tree. GN sees
 # $ROOIBOK_SDK via a generated view under out/<board>/srcroot/.
+# srcroot links are relative so out/ stays incremental after the tree
+# is remounted at a new absolute path (SSD on another PC).
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BOARD ?= qemu
@@ -27,6 +29,8 @@ endif
 ifeq ($(ROOIBOK_SDK),)
   $(error set ROOIBOK_SDK to the SDK tree (prebuilt/ + third_party/))
 endif
+# Relative to ROOT so out/ survives the tree moving (SSD remount, new host).
+SDK_REL := $(shell realpath --relative-to=$(ROOT) $(ROOIBOK_SDK))
 
 ifeq ($(wildcard $(BOARD_MK)),)
   $(error unknown BOARD '$(BOARD)'; add make/$(BOARD).mk (have: $(BOARDS)))
@@ -51,10 +55,9 @@ NINJA    := $(OUT)/build.ninja
 # Incremental rustc cache. Empty unless the caller sets RUST_INCREMENTAL=1
 # (or a path). Off by default: rustc incremental can grow huge and go stale.
 ifeq ($(RUST_INCREMENTAL),1)
-  RUST_INCREMENTAL := $(OUT)/.rust-incremental
+  RUST_INCREMENTAL := .rust-incremental
 endif
 
-GN_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/gn/$(HOST_TAG_SDK)/gn
 NINJA_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/ninja/$(HOST_TAG_SDK)/ninja
 CLANG_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/clang/$(HOST_TAG_SDK)/bin
 PY_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/bin
@@ -78,7 +81,8 @@ LK_BIN := $(LK_OUT)/lk.bin
 LK_IMG := $(LK_OUT)/lk.img
 TFA_BUILD := $(LK_OUT)/tfa/$(TFA_PLAT)/release
 
-.PHONY: all gen ninja img lk flash qemu clean help ensure-prebuilts
+.PHONY: all gen ninja img lk flash qemu clean help ensure-prebuilts \
+	srcroot-links prebuilt-links third-party-links
 all: img lk
 
 help:
@@ -93,29 +97,55 @@ help:
 	@echo "  out: $(OUT)"
 	@echo "  board: $(BOARD_MK)"
 
-# GN pins python3.11. The SDK ships 3.14, aliased under srcroot. If the SDK
-# path moved, those links dangle and ninja refuses to rebuild build.ninja.
-ensure-prebuilts: $(OUT)/.srcroot.stamp
-	@need=0; \
-	if [ ! -e "$(PY_GN)" ]; then need=1; fi; \
-	if [ "$$(cat $(OUT)/.prebuilt.stamp 2>/dev/null)" != "$(ROOIBOK_SDK)" ]; then need=1; fi; \
-	if [ "$$need" = 1 ]; then \
-	  rm -f $(OUT)/.prebuilt.stamp; \
-	  $(MAKE) --no-print-directory $(OUT)/.prebuilt.stamp; \
+# GN pins python3.11. The SDK ships 3.14, aliased under srcroot. If the
+# tree or SDK moved, absolute links dangle. Repair links in place; do not
+# make build.ninja depend on the stamps, and do not re-run gn gen (that
+# would rewrite absolute flags and rebuild everything).
+ensure-prebuilts:
+	@if [ ! -f "$(OUT)/.srcroot.stamp" ]; then \
+	  $(MAKE) --no-print-directory $(OUT)/.srcroot.stamp $(OUT)/.prebuilt.stamp $(OUT)/.third_party.stamp; \
+	else \
+	  need_src=0; need_sdk=0; \
+	  if [ ! -e "$(SRCROOT)/zircon" ] || [ ! -e "$(SRCROOT)/build" ]; then need_src=1; fi; \
+	  case "$$(readlink "$(SRCROOT)/zircon" 2>/dev/null)" in /*) need_src=1;; esac; \
+	  if [ ! -e "$(PY_GN)" ]; then need_sdk=1; fi; \
+	  if [ "$$(cat $(OUT)/.prebuilt.stamp 2>/dev/null)" != "$(SDK_REL)" ]; then need_sdk=1; fi; \
+	  case "$$(readlink "$(PY_GN)" 2>/dev/null)" in /*) need_sdk=1;; esac; \
+	  if [ "$$need_src" = 1 ]; then \
+	    $(MAKE) --no-print-directory srcroot-links; \
+	  fi; \
+	  if [ "$$need_sdk" = 1 ]; then \
+	    $(MAKE) --no-print-directory prebuilt-links third-party-links; \
+	  fi; \
+	fi
+	@# Old out/ trees recorded an absolute gn argv0 in the regen rule.
+	@if [ -f "$(OUT)/build.ninja" ] && \
+	   ! grep -q 'command = srcroot/prebuilt/third_party/gn/' "$(OUT)/build.ninja"; then \
+	  gn_cmd="srcroot/prebuilt/third_party/gn/$(HOST_TAG_GN)/gn --root=./srcroot -q --regeneration gen ."; \
+	  awk -v cmd="$$gn_cmd" ' \
+	    $$0 == "rule gn" { p = 1; print; next } \
+	    p && $$0 ~ /^  command = / { print "  command = " cmd; p = 0; next } \
+	    { print } \
+	  ' "$(OUT)/build.ninja" > "$(OUT)/build.ninja.tmp"; \
+	  mv "$(OUT)/build.ninja.tmp" "$(OUT)/build.ninja"; \
 	fi
 
 gen: $(NINJA)
+	@$(MAKE) --no-print-directory ensure-prebuilts
 
 ninja: $(NINJA)
 	@$(MAKE) --no-print-directory ensure-prebuilts
 	@$(NINJA_BIN) -C $(OUT) -j$(JOBS)
 
-$(NINJA): $(ARGS_GN) $(OUT)/.srcroot.stamp $(OUT)/.prebuilt.stamp $(OUT)/.third_party.stamp
+$(NINJA): $(ARGS_GN)
 	@$(MAKE) --no-print-directory ensure-prebuilts
-	@$(GN_BIN) gen $(OUT) --root=$(SRCROOT)
-	@# GN's regenerator depfile often omits the trailing newline ninja needs.
-	@if [ -f "$(OUT)/build.ninja.d" ] && [ "$$(tail -c1 "$(OUT)/build.ninja.d")" != "" ]; then \
-	  echo >> "$(OUT)/build.ninja.d"; \
+	@# Skip gn gen when args.gn content did not change (its recipe leaves
+	@# mtime alone). Re-gen rewrites absolute flags and dirties the tree.
+	@if [ ! -f "$@" ] || [ "$(ARGS_GN)" -nt "$@" ]; then \
+	  cd "$(OUT)" && srcroot/prebuilt/third_party/gn/$(HOST_TAG_GN)/gn gen . --root=srcroot; \
+	  if [ -f "$(OUT)/build.ninja.d" ] && [ "$$(tail -c1 "$(OUT)/build.ninja.d")" != "" ]; then \
+	    echo >> "$(OUT)/build.ninja.d"; \
+	  fi; \
 	fi
 
 $(ARGS_GN): Makefile $(BOARD_MK) | $(OUT)
@@ -147,8 +177,11 @@ $(OUT):
 	@mkdir -p $@
 
 # Generated GN root: Rooibok sources by symlink, SDK via overlay.
-# Links live only under out/, not in the checkout.
-$(OUT)/.srcroot.stamp: Makefile | $(OUT)
+# Links live only under out/, not in the checkout. Relative so the same
+# out/ keeps working after the tree is remounted at a new absolute path.
+# srcroot-links / prebuilt-links / third-party-links rewrite only the
+# links, so a remount does not rewrite BUILD.gn or jiri timestamps.
+srcroot-links: | $(OUT)
 	@mkdir -p $(SRCROOT)
 	@for n in \
 	    .clang-format .clang-tidy .editorconfig \
@@ -158,18 +191,21 @@ $(OUT)/.srcroot.stamp: Makefile | $(OUT)
 	    scripts sdk tools zircon; do \
 	  [ -e "$(ROOT)/$$n" ] || continue; \
 	  rm -rf "$(SRCROOT)/$$n"; \
-	  ln -s "$(ROOT)/$$n" "$(SRCROOT)/$$n"; \
+	  ln -sfnr "$(ROOT)/$$n" "$(SRCROOT)/$$n"; \
 	done
 	@# Per-subdir so src/diagnostics can overlay from sibling fuchsia.
 	@rm -rf "$(SRCROOT)/src"
 	@mkdir -p "$(SRCROOT)/src"
 	@for d in "$(ROOT)/src/"*; do \
 	  [ -e "$$d" ] || continue; \
-	  ln -sfn "$$d" "$(SRCROOT)/src/$$(basename "$$d")"; \
+	  ln -sfnr "$$d" "$(SRCROOT)/src/$$(basename "$$d")"; \
 	done
 	@if [ -d "$(ROOT)/../fuchsia/src/diagnostics" ]; then \
-	  ln -sfn "$(ROOT)/../fuchsia/src/diagnostics" "$(SRCROOT)/src/diagnostics"; \
+	  ln -sfnr "$(ROOT)/../fuchsia/src/diagnostics" "$(SRCROOT)/src/diagnostics"; \
 	fi
+
+$(OUT)/.srcroot.stamp: Makefile | $(OUT)
+	@$(MAKE) --no-print-directory srcroot-links
 	@# Regular files in out/ only. Unlink first so we never write through
 	@# a symlink into the Rooibok tree.
 	@rm -rf "$(SRCROOT)/.gn" "$(SRCROOT)/BUILD.gn" "$(SRCROOT)/integration"
@@ -209,7 +245,7 @@ $(OUT)/.srcroot.stamp: Makefile | $(OUT)
 	fi
 	@touch $@
 
-$(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
+prebuilt-links: | $(OUT)
 	@mkdir -p $(SRCROOT)/prebuilt/third_party $(SRCROOT)/prebuilt/tools
 	@# Host-tag alias linux-amd64 -> linux-x64 for each SDK prebuilt.
 	@for p in clang gn ninja go qemu jq rust_bindgen gcc llvm; do \
@@ -218,13 +254,13 @@ $(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
 	  if [ -e "$$src" ]; then \
 	    mkdir -p "$$dst"; \
 	    rm -f "$$dst/$(HOST_TAG_GN)"; \
-	    ln -s "$$src" "$$dst/$(HOST_TAG_GN)"; \
+	    ln -sfnr "$$src" "$$dst/$(HOST_TAG_GN)"; \
 	  fi; \
 	done
 	@# gcc also ships linux-x64 in the SDK; prefer that if present.
 	@if [ -d "$(ROOIBOK_SDK)/prebuilt/third_party/gcc/$(HOST_TAG_GN)" ]; then \
 	  rm -f "$(SRCROOT)/prebuilt/third_party/gcc/$(HOST_TAG_GN)"; \
-	  ln -s "$(ROOIBOK_SDK)/prebuilt/third_party/gcc/$(HOST_TAG_GN)" \
+	  ln -sfnr "$(ROOIBOK_SDK)/prebuilt/third_party/gcc/$(HOST_TAG_GN)" \
 	    "$(SRCROOT)/prebuilt/third_party/gcc/$(HOST_TAG_GN)"; \
 	fi
 	@# Rust is split host/ + target/ in the SDK. rustc resolves sysroot from
@@ -235,52 +271,58 @@ $(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
 	 rust_fuch="$(ROOIBOK_SDK)/prebuilt/third_party/rust/target/fuchsia"; \
 	 if [ ! -x "$$rust_prefix/bin/rustc" ]; then rm -rf "$$rust_prefix"; fi; \
 	 mkdir -p "$$rust_prefix/bin" "$$rust_prefix/lib/rustlib"; \
-	 ln -sfn "$(RUST_HOST)/.versions" "$$rust_prefix/.versions"; \
-	 ln -sfn "$$rust_fuch/lib/runtime.json" "$$rust_prefix/lib/runtime.json"; \
+	 ln -sfnr "$(RUST_HOST)/.versions" "$$rust_prefix/.versions"; \
+	 ln -sfnr "$$rust_fuch/lib/runtime.json" "$$rust_prefix/lib/runtime.json"; \
 	 if [ -d "$$rust_fuch/lib/dist" ]; then \
-	   ln -sfn "$$rust_fuch/lib/dist" "$$rust_prefix/lib/dist"; \
+	   ln -sfnr "$$rust_fuch/lib/dist" "$$rust_prefix/lib/dist"; \
 	 fi; \
 	 for so in "$(RUST_HOST)/lib/"*.so; do \
 	   [ -e "$$so" ] || continue; \
-	   ln -sfn "$$so" "$$rust_prefix/lib/$$(basename "$$so")"; \
+	   ln -sfnr "$$so" "$$rust_prefix/lib/$$(basename "$$so")"; \
 	 done; \
 	 if [ -d "$(RUST_HOST)/lib/rustlib/src" ]; then \
-	   ln -sfn "$(RUST_HOST)/lib/rustlib/src" "$$rust_prefix/lib/rustlib/src"; \
+	   ln -sfnr "$(RUST_HOST)/lib/rustlib/src" "$$rust_prefix/lib/rustlib/src"; \
 	 fi; \
 	 for t in "$$rust_fuch/lib/rustlib/"*; do \
 	   [ -e "$$t" ] || continue; \
-	   ln -sfn "$$t" "$$rust_prefix/lib/rustlib/$$(basename "$$t")"; \
+	   ln -sfnr "$$t" "$$rust_prefix/lib/rustlib/$$(basename "$$t")"; \
 	 done; \
 	 for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do \
 	   src="$(ROOIBOK_SDK)/prebuilt/third_party/rust/target/$$t/lib/rustlib/$$t"; \
 	   if [ -d "$$src" ]; then \
-	     ln -sfn "$$src" "$$rust_prefix/lib/rustlib/$$t"; \
+	     ln -sfnr "$$src" "$$rust_prefix/lib/rustlib/$$t"; \
 	   fi; \
 	 done; \
+	 rustc_rel=$$(realpath --relative-to="$$rust_prefix/bin" "$(RUST_HOST)/bin"); \
 	 for tool in rustc rustdoc; do \
 	   { echo '#!/bin/sh'; \
 	     echo 'SYSROOT=$$(CDPATH= cd -- "$$(dirname "$$0")/.." && pwd)'; \
-	     echo 'exec "$(RUST_HOST)/bin/'"$$tool"'" --sysroot "$$SYSROOT" "$$@"'; \
-	   } > "$$rust_prefix/bin/$$tool"; \
-	   chmod +x "$$rust_prefix/bin/$$tool"; \
+	     echo 'exec "$$(dirname "$$0")/'"$$rustc_rel"'/'"$$tool"'" --sysroot "$$SYSROOT" "$$@"'; \
+	   } > "$$rust_prefix/bin/$$tool.tmp"; \
+	   chmod +x "$$rust_prefix/bin/$$tool.tmp"; \
+	   if [ -f "$$rust_prefix/bin/$$tool" ] && cmp -s "$$rust_prefix/bin/$$tool.tmp" "$$rust_prefix/bin/$$tool"; then \
+	     rm -f "$$rust_prefix/bin/$$tool.tmp"; \
+	   else \
+	     mv "$$rust_prefix/bin/$$tool.tmp" "$$rust_prefix/bin/$$tool"; \
+	   fi; \
 	 done; \
 	 for tool in "$(RUST_HOST)/bin/"*; do \
 	   base=$$(basename "$$tool"); \
 	   [ -e "$$rust_prefix/bin/$$base" ] && continue; \
-	   ln -sfn "$$tool" "$$rust_prefix/bin/$$base"; \
+	   ln -sfnr "$$tool" "$$rust_prefix/bin/$$base"; \
 	 done
 	@# Python: SDK is 3.14, GN looks for python3.11.
 	@mkdir -p "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/include"
-	@ln -sfn "$(PY_BIN)/python3.14" \
+	@ln -sfnr "$(PY_BIN)/python3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/python3.14"
-	@ln -sfn "$(PY_BIN)/python3.14" \
+	@ln -sfnr "$(PY_BIN)/python3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/python3.11"
-	@ln -sfn "$(PY_BIN)/python3.14" \
+	@ln -sfnr "$(PY_BIN)/python3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/python3"
-	@ln -sfn "$(PY_BIN)/pip3.14" \
+	@ln -sfnr "$(PY_BIN)/pip3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/pip3.11"
-	@ln -sfn "$(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/include/python3.14" \
+	@ln -sfnr "$(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/include/python3.14" \
 	  "$(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/include/python3.11"
 	@test -e "$(PY_GN)" || { \
 	  echo "missing $(PY_GN); expected $(PY_BIN)/python3.14 (ROOIBOK_SDK=$(ROOIBOK_SDK))"; \
@@ -288,33 +330,39 @@ $(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
 	@for extra in zoneinfo ucd tzres fonts; do \
 	  if [ -d "$(ROOIBOK_SDK)/prebuilt/third_party/$$extra" ]; then \
 	    rm -f "$(SRCROOT)/prebuilt/third_party/$$extra"; \
-	    ln -s "$(ROOIBOK_SDK)/prebuilt/third_party/$$extra" \
+	    ln -sfnr "$(ROOIBOK_SDK)/prebuilt/third_party/$$extra" \
 	      "$(SRCROOT)/prebuilt/third_party/$$extra"; \
 	  fi; \
 	done
 	@if [ -d "$(ROOIBOK_SDK)/prebuilt/third_party/sysroot/linux" ]; then \
 	  mkdir -p "$(SRCROOT)/prebuilt/third_party/sysroot"; \
 	  rm -f "$(SRCROOT)/prebuilt/third_party/sysroot/linux"; \
-	  ln -s "$(ROOIBOK_SDK)/prebuilt/third_party/sysroot/linux" \
+	  ln -sfnr "$(ROOIBOK_SDK)/prebuilt/third_party/sysroot/linux" \
 	    "$(SRCROOT)/prebuilt/third_party/sysroot/linux"; \
 	fi
 	@if [ -d "$(ROOIBOK_SDK)/prebuilt/tools/buildidtool/$(HOST_TAG_SDK)" ]; then \
 	  mkdir -p "$(SRCROOT)/prebuilt/tools/buildidtool"; \
 	  rm -f "$(SRCROOT)/prebuilt/tools/buildidtool/$(HOST_TAG_GN)"; \
-	  ln -s "$(ROOIBOK_SDK)/prebuilt/tools/buildidtool/$(HOST_TAG_SDK)" \
+	  ln -sfnr "$(ROOIBOK_SDK)/prebuilt/tools/buildidtool/$(HOST_TAG_SDK)" \
 	    "$(SRCROOT)/prebuilt/tools/buildidtool/$(HOST_TAG_GN)"; \
 	fi
-	@printf '%s\n' "$(ROOIBOK_SDK)" > $@
+	@printf '%s\n' "$(SDK_REL)" > "$(OUT)/.prebuilt.stamp"
 
-$(OUT)/.third_party.stamp: $(OUT)/.srcroot.stamp
+$(OUT)/.prebuilt.stamp: $(OUT)/.srcroot.stamp Makefile
+	@$(MAKE) --no-print-directory prebuilt-links
+
+third-party-links: | $(OUT)
 	@mkdir -p "$(SRCROOT)/third_party"
 	@for n in "$(ROOIBOK_SDK)/third_party/"* "$(ROOIBOK_SDK)/third_party/".[!.]*; do \
 	  [ -e "$$n" ] || continue; \
 	  base=$${n##*/}; \
 	  rm -rf "$(SRCROOT)/third_party/$$base"; \
-	  ln -s "$$n" "$(SRCROOT)/third_party/$$base"; \
+	  ln -sfnr "$$n" "$(SRCROOT)/third_party/$$base"; \
 	done
-	@touch $@
+	@touch "$(OUT)/.third_party.stamp"
+
+$(OUT)/.third_party.stamp: $(OUT)/.srcroot.stamp
+	@$(MAKE) --no-print-directory third-party-links
 
 # LK bootloader: lkboot as BL33, plus TFA BL31 (and Trusty BL32 on qemu).
 # Objects stay under out/<board>/lk/build-<project>/; installed names match

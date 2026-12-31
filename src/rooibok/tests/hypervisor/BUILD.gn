@@ -4,8 +4,6 @@
 
 import("//build/components.gni")
 import("//build/testing/cc_test_executable.gni")
-import("//src/rooibok/buildtools/linux_paths.gni")
-import("//src/rooibok/buildtools/romfs_image.gni")
 
 cc_test_executable("hypervisor_integration_tests") {
   testonly = true

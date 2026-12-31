@@ -16,9 +16,6 @@ group("tests") {
     ":vmm_unittests_package",
     "device:tests",
   ]
-  if (current_cpu == "x64") {
-    deps += [ ":decode-fuzzer" ]
-  }
 }
 
 source_set("bits") {

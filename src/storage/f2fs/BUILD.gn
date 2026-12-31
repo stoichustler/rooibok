@@ -141,7 +141,7 @@ static_library("f2fs") {
 # frequently. See https://fxbug.dev/42073933 for more background.
 group("tests-involving-guests") {
   testonly = true
-  deps = [ "test/compatibility:tests" ]
+  deps = []
 }
 
 group("tests") {

@@ -25,7 +25,6 @@ fidl("fuchsia.net.stack") {
     "//src/connectivity/policy/netcfg/*",
     "//src/connectivity/weave/adaptation/*",
     "//src/lib/network/fidl_fuchsia_net_routes_ext/*",
-    "//src/rooibok/lib/guest_interaction/*",
     "//third_party/openweave-core/src/inet/*",
     "//third_party/tcpdump/tests/*",
   ]

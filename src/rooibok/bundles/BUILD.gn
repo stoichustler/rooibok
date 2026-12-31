@@ -3,10 +3,8 @@
 # found in the LICENSE file.
 
 group("all_guests") {
-  testonly = true
   deps = [
     ":aibox",
-    ":termina",
     ":uos",
   ]
 }
@@ -45,29 +43,4 @@ group("aibox_core_shards") {
           root_build_dir),
     ]
   }
-}
-
-group("termina") {
-  testonly = true
-  deps = [
-    "//src/rooibok/bin/guest",
-    "//src/rooibok/bin/termina_guest_manager",
-    "//src/rooibok/packages/termina_guest",
-  ]
-}
-
-group("debian") {
-  testonly = true
-  deps = [
-    "//src/rooibok/bin/guest",
-    "//src/rooibok/packages/debian_guest",
-  ]
-}
-
-group("zircon") {
-  testonly = true
-  deps = [
-    "//src/rooibok/bin/guest",
-    "//src/rooibok/packages/zircon_guest",
-  ]
 }
