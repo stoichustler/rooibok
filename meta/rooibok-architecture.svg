@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 860" role="img" aria-label="Rooibok architecture">
+  <title>Rooibok architecture</title>
+  <desc>Boot chain, Zircon host, UOS and AIbox guests, IVC vsock, and the virtualization control plane.</desc>
+  <defs>
+    <style>
+      .t { font-family: DejaVu Sans, Liberation Sans, sans-serif; }
+      .m { font-family: DejaVu Sans Mono, Liberation Mono, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1000" height="860" fill="#111113"/>
+
+  <text class="t" x="40" y="42" fill="#e879f9" font-size="18" font-weight="700">Rooibok</text>
+  <text class="t" x="128" y="42" fill="#9a9aa8" font-size="14">Fuchsia F29.1 · Khadas Edge2 · RK3588S · 8 GiB DRAM · 32 GiB eMMC</text>
+
+  <!-- boot -->
+  <rect x="40" y="62" width="920" height="72" rx="10" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="t" x="56" y="84" fill="#a1a1aa" font-size="11" letter-spacing="1.2">BOOT</text>
+  <rect x="56" y="96" width="150" height="26" rx="6" fill="#25252c" stroke="#4a4a55"/>
+  <text class="t" x="131" y="114" text-anchor="middle" fill="#e8e8ed" font-size="12">SPL + DDR</text>
+  <path d="M214 109h16" stroke="#6b6b78" stroke-width="1.5"/>
+  <polygon points="230,105 238,109 230,113" fill="#6b6b78"/>
+  <rect x="244" y="96" width="300" height="26" rx="6" fill="#25252c" stroke="#4a4a55"/>
+  <text class="t" x="394" y="114" text-anchor="middle" fill="#e8e8ed" font-size="12">GPT uboot · TFA BL31 + LK BL33</text>
+  <path d="M552 109h16" stroke="#6b6b78" stroke-width="1.5"/>
+  <polygon points="568,105 576,109 568,113" fill="#6b6b78"/>
+  <rect x="582" y="96" width="358" height="26" rx="6" fill="#25252c" stroke="#4a4a55"/>
+  <text class="t" x="761" y="114" text-anchor="middle" fill="#e8e8ed" font-size="12">GPT rooibok · boot-shim + fuchsia.zbi</text>
+
+  <!-- host -->
+  <rect x="40" y="154" width="920" height="276" rx="12" fill="#16161c" stroke="#38bdf8" stroke-opacity="0.45"/>
+  <text class="t" x="56" y="178" fill="#7dd3fc" font-size="14" font-weight="700">Rooibok host — Zircon</text>
+  <text class="t" x="944" y="178" text-anchor="end" fill="#9a9aa8" font-size="12">512 MiB · pCPU 0–7</text>
+
+  <rect x="56" y="196" width="200" height="44" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="156" y="214" text-anchor="middle" fill="#e8e8ed" font-size="12">dash</text>
+  <text class="t" x="156" y="230" text-anchor="middle" fill="#9a9aa8" font-size="10">host shell</text>
+
+  <rect x="268" y="196" width="280" height="44" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="408" y="214" text-anchor="middle" fill="#e8e8ed" font-size="12">llama / llmd</text>
+  <text class="t" x="408" y="230" text-anchor="middle" fill="#9a9aa8" font-size="10">TinyStories 260K on host</text>
+
+  <rect x="560" y="196" width="380" height="44" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="750" y="214" text-anchor="middle" fill="#e8e8ed" font-size="12">rbk CLI</text>
+  <text class="t" x="750" y="230" text-anchor="middle" fill="#9a9aa8" font-size="10">Rust · kick / info / vcon / halt / jolt</text>
+
+  <text class="t" x="500" y="266" text-anchor="middle" fill="#6b6b78" font-size="11">fuchsia.virtualization.GuestManager.uos / .aibox</text>
+  <line x1="750" y1="240" x2="750" y2="278" stroke="#6b6b78" stroke-width="1.2"/>
+  <line x1="500" y1="278" x2="750" y2="278" stroke="#6b6b78" stroke-width="1.2"/>
+  <line x1="500" y1="278" x2="500" y2="292" stroke="#6b6b78" stroke-width="1.2"/>
+
+  <rect x="280" y="292" width="440" height="48" rx="8" fill="#1c2430" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <text class="m" x="500" y="312" text-anchor="middle" fill="#e8e8ed" font-size="13">guest_manager</text>
+  <text class="t" x="500" y="328" text-anchor="middle" fill="#9a9aa8" font-size="10">C++ production · package rooibok_vmm · fuchsia.rooibok.ivc.Hub</text>
+
+  <line x1="500" y1="340" x2="500" y2="350" stroke="#6b6b78" stroke-width="1.2"/>
+  <line x1="265" y1="350" x2="735" y2="350" stroke="#6b6b78" stroke-width="1.2"/>
+  <line x1="265" y1="350" x2="265" y2="360" stroke="#6b6b78" stroke-width="1.2"/>
+  <line x1="735" y1="350" x2="735" y2="360" stroke="#6b6b78" stroke-width="1.2"/>
+
+  <rect x="80" y="360" width="370" height="46" rx="8" fill="#1c1c21" stroke="#34d399" stroke-opacity="0.6"/>
+  <text class="m" x="265" y="380" text-anchor="middle" fill="#e8e8ed" font-size="13">vmm-uos</text>
+  <text class="t" x="265" y="396" text-anchor="middle" fill="#9a9aa8" font-size="10">C++ VMM · GuestLifecycle.uos</text>
+
+  <rect x="550" y="360" width="370" height="46" rx="8" fill="#1c1c21" stroke="#fbbf24" stroke-opacity="0.6"/>
+  <text class="m" x="735" y="380" text-anchor="middle" fill="#e8e8ed" font-size="13">vmm-aibox</text>
+  <text class="t" x="735" y="396" text-anchor="middle" fill="#9a9aa8" font-size="10">C++ VMM · GuestLifecycle.aibox</text>
+
+  <!-- guests -->
+  <line x1="265" y1="406" x2="265" y2="436" stroke="#34d399" stroke-width="1.4"/>
+  <line x1="735" y1="406" x2="735" y2="436" stroke="#fbbf24" stroke-width="1.4"/>
+
+  <rect x="40" y="436" width="450" height="196" rx="12" fill="#101816" stroke="#34d399" stroke-opacity="0.5"/>
+  <text class="t" x="56" y="460" fill="#34d399" font-size="14" font-weight="700">UOS — Linux</text>
+  <text class="t" x="470" y="460" text-anchor="end" fill="#9a9aa8" font-size="12">256 MiB · 2 vCPU / 0–1</text>
+  <text class="m" x="56" y="486" fill="#c4c4ce" font-size="12">GPT uos.img</text>
+  <text class="t" x="56" y="512" fill="#c4c4ce" font-size="12">PCIe Wi-Fi</text>
+  <text class="m" x="56" y="538" fill="#c4c4ce" font-size="12">aimini</text>
+  <text class="t" x="130" y="538" fill="#9a9aa8" font-size="11">tiny agent on BusyBox ash</text>
+  <text class="m" x="56" y="564" fill="#c4c4ce" font-size="12">rbk-ivc :8080</text>
+  <text class="t" x="56" y="590" fill="#6b6b78" font-size="11">virtio-mmio · console · vsock · FIT bootloader</text>
+  <text class="t" x="56" y="610" fill="#6b6b78" font-size="11">load window 0x20000000..0x30000000</text>
+
+  <rect x="510" y="436" width="450" height="196" rx="12" fill="#18140e" stroke="#fbbf24" stroke-opacity="0.5"/>
+  <text class="t" x="526" y="460" fill="#fbbf24" font-size="14" font-weight="700">AIbox — Linux</text>
+  <text class="t" x="940" y="460" text-anchor="end" fill="#9a9aa8" font-size="12">~7 GiB · 6 vCPU / 2–7</text>
+  <text class="m" x="526" y="486" fill="#c4c4ce" font-size="12">GPT aibox.img  1.5 GiB</text>
+  <text class="m" x="526" y="512" fill="#c4c4ce" font-size="12">llama-server</text>
+  <text class="t" x="640" y="512" fill="#9a9aa8" font-size="11">Qwen3</text>
+  <text class="m" x="526" y="538" fill="#c4c4ce" font-size="12">rbk-ivc</text>
+  <text class="t" x="526" y="564" fill="#9a9aa8" font-size="11">host llama2.c / llm.c stay on Zircon; Qwen3 runs here</text>
+  <text class="t" x="526" y="590" fill="#6b6b78" font-size="11">virtio-mmio · console · vsock · FIT bootloader</text>
+  <text class="t" x="526" y="610" fill="#6b6b78" font-size="11">load window 0x30000000..0x200000000</text>
+
+  <!-- vsock -->
+  <path d="M265 632v18h470v-18" fill="none" stroke="#e879f9" stroke-width="1.6"/>
+  <text class="m" x="500" y="664" text-anchor="middle" fill="#e879f9" font-size="12">vsock  CID 4 :8080</text>
+  <text class="t" x="500" y="682" text-anchor="middle" fill="#9a9aa8" font-size="11">UOS aimini  →  AIbox llama-server  ·  IVC hub in VMM</text>
+
+  <!-- control plane -->
+  <rect x="40" y="700" width="920" height="136" rx="10" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="t" x="56" y="722" fill="#a1a1aa" font-size="11" letter-spacing="1.2">CONTROL PLANE</text>
+  <text class="t" x="56" y="748" fill="#c4c4ce" font-size="12">rbk (Rust)</text>
+  <text class="t" x="178" y="748" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="198" y="748" fill="#c4c4ce" font-size="12">GuestManager FIDL</text>
+  <text class="t" x="368" y="748" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="388" y="748" fill="#c4c4ce" font-size="12">guest_manager (C++)</text>
+  <text class="t" x="558" y="748" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="578" y="748" fill="#c4c4ce" font-size="12">GuestLifecycle</text>
+  <text class="t" x="708" y="748" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="728" y="748" fill="#c4c4ce" font-size="12">vmm (C++)</text>
+
+  <text class="t" x="56" y="772" fill="#c4c4ce" font-size="12">vmm</text>
+  <text class="t" x="98" y="772" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="118" y="772" fill="#c4c4ce" font-size="12">in-VMM C++ virtio-mmio / console / vsock / ivc.Hub  (bin/rbk)</text>
+  <text class="t" x="56" y="794" fill="#c4c4ce" font-size="12">vmm</text>
+  <text class="t" x="98" y="794" fill="#6b6b78" font-size="12">→</text>
+  <text class="t" x="118" y="794" fill="#c4c4ce" font-size="12">out-of-process Rust virtio-*  ·  zx_guest_create / zx_vcpu_enter  ·  Zircon hypervisor</text>
+  <text class="t" x="56" y="816" fill="#6b6b78" font-size="11">guest_manager never holds zx::guest. VMM holds guest, VMAR, vCPUs. QEMU ARM64 done. Radxa Zero 3W not.</text>
+</svg>

@@ -1,11 +1,17 @@
 #pragma once
 
 #include <string>
+#include <time.h>
 #include <vector>
 
 struct DiffFile {
   std::string path;   // repo-relative
   char status = 'M';  // M A D R C ?
+};
+
+struct DiffHl {
+  size_t a = 0;
+  size_t b = 0;  // [a, b) bytes
 };
 
 struct DiffRow {
@@ -16,6 +22,8 @@ struct DiffRow {
   int right_no = 0;
   std::string left;
   std::string right;
+  std::vector<DiffHl> left_hl;
+  std::vector<DiffHl> right_hl;
 };
 
 class DiffView {
@@ -35,6 +43,8 @@ class DiffView {
   void load_path(const std::string& path, const std::vector<std::string>& buf_lines);
   // Per-line git mark for the current buffer: ' ' same, '+' add, '~' change, '-' deleted-above.
   std::vector<char> line_marks(const std::string& path, const std::vector<std::string>& lines);
+  // Cached abbrev-ref HEAD. Empty if not a git repo.
+  std::string branch();
 
  private:
   void collect();
@@ -47,4 +57,6 @@ class DiffView {
   size_t sel_ = 0;
   std::string path_;
   std::string err_;
+  std::string branch_;
+  timespec branch_ts_{};
 };

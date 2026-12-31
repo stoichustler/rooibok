@@ -27,11 +27,15 @@ Rgb syn_color(Syn s) {
       return {220, 130, 190};
     case Syn::Code:
       return {110, 200, 140};
+    case Syn::Alert:
+      return kTheme.error;
     case Syn::Text:
     default:
       return kTheme.text_primary;
   }
 }
+
+bool syn_bold(Syn s) { return s == Syn::Keyword || s == Syn::Alert; }
 
 namespace {
 
@@ -56,6 +60,49 @@ bool has(const char* const* tab, const char* w, size_t n) {
     if (std::strlen(tab[i]) == n && std::memcmp(tab[i], w, n) == 0) return true;
   }
   return false;
+}
+
+bool eq_ci(const char* a, size_t n, const char* b) {
+  size_t i = 0;
+  for (; b[i]; ++i) {
+    if (i >= n) return false;
+    if (std::tolower(static_cast<unsigned char>(a[i])) != static_cast<unsigned char>(b[i]))
+      return false;
+  }
+  return i == n;
+}
+
+bool has_ci(const char* const* tab, const char* w, size_t n) {
+  for (int i = 0; tab[i]; ++i) {
+    if (eq_ci(w, n, tab[i])) return true;
+  }
+  return false;
+}
+
+const char* const kAlert[] = {"abort", "assert", "bug",   "err",     "error", "fail",
+                              "failed", "failure", "fatal", "fixme",   "panic", "todo",
+                              nullptr};
+const char* const kTodo[] = {"fixme", "todo", nullptr};
+
+void paint_todos(const std::string& line, std::vector<Syn>* tok) {
+  if (!tok) return;
+  size_t b = tok->size();
+  if (b > line.size()) b = line.size();
+  size_t i = 0;
+  while (i < b) {
+    unsigned char c = static_cast<unsigned char>(line[i]);
+    if (ident(c)) {
+      size_t j = i + 1;
+      while (j < b && ident(static_cast<unsigned char>(line[j]))) ++j;
+      Syn cur = (*tok)[i];
+      if ((cur == Syn::Comment || cur == Syn::Text || cur == Syn::Heading) &&
+          has_ci(kTodo, line.data() + i, j - i))
+        paint(tok, i, j, Syn::Alert);
+      i = j;
+      continue;
+    }
+    ++i;
+  }
 }
 
 }  // namespace
@@ -167,7 +214,7 @@ int code_line(const std::string& line, int state, std::vector<Syn>* tok, bool ru
       paint(tok, 0, lim, Syn::Comment);
       return kStBlock;
     }
-    paint(tok, 0, end + 2 < lim ? end + 2 : lim, Syn::Comment);
+    paint(tok, 0, end + 2, Syn::Comment);
     i = end + 2;
     state = kStNorm;
   }
@@ -302,10 +349,12 @@ int code_line(const std::string& line, int state, std::vector<Syn>* tok, bool ru
       Syn s = Syn::Ident;
       if (rust) {
         if (has(kRsKw, w, wn)) s = Syn::Keyword;
+        else if (has_ci(kAlert, w, wn)) s = Syn::Alert;
         else if (has(kRsTy, w, wn)) s = Syn::Type;
         else if (std::isupper(c)) s = Syn::Type;
       } else {
         if (has(kCKw, w, wn)) s = Syn::Keyword;
+        else if (has_ci(kAlert, w, wn)) s = Syn::Alert;
         else if (has(kCTy, w, wn)) s = Syn::Type;
         else if (cpp && std::isupper(c)) s = Syn::Type;
       }
@@ -345,7 +394,7 @@ int common_line(const std::string& line, int state, std::vector<Syn>* tok) {
       paint(tok, 0, lim, Syn::Comment);
       return kStBlock;
     }
-    paint(tok, 0, end + 2 < lim ? end + 2 : lim, Syn::Comment);
+    paint(tok, 0, end + 2, Syn::Comment);
     i = end + 2;
     state = kStNorm;
   }
@@ -399,6 +448,7 @@ int common_line(const std::string& line, int state, std::vector<Syn>* tok) {
       size_t j = i + 1;
       while (j < n && ident(static_cast<unsigned char>(line[j]))) ++j;
       Syn s = has(kCommonKw, line.data() + i, j - i) ? Syn::Keyword : Syn::Ident;
+      if (s == Syn::Ident && has_ci(kAlert, line.data() + i, j - i)) s = Syn::Alert;
       if (s == Syn::Ident && std::isupper(c) && j - i > 1) s = Syn::Type;
       paint(tok, i, j, s);
       i = j;
@@ -617,9 +667,15 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
 
 int highlight_line(const std::string& ft, const std::string& line, int state,
                    std::vector<Syn>* tok) {
+  int st;
   if (ft == "c" || ft == "cpp" || ft == "objc" || ft == "objcpp")
-    return code_line(line, state, tok, false, ft != "c");
-  if (ft == "rust") return code_line(line, state, tok, true, false);
-  if (ft == "markdown") return md_line(line, state, tok);
-  return common_line(line, state, tok);
+    st = code_line(line, state, tok, false, ft != "c");
+  else if (ft == "rust")
+    st = code_line(line, state, tok, true, false);
+  else if (ft == "markdown")
+    st = md_line(line, state, tok);
+  else
+    st = common_line(line, state, tok);
+  paint_todos(line, tok);
+  return st;
 }

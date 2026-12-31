@@ -34,7 +34,7 @@ COAI_DEBUG=1 ./coai
 | wrap | soft wrap at the window, word breaks, hanging indent. Markdown: lists/quotes/headings hang; CJK wraps per character; fences stay code |
 | (always on) | absolute line numbers in the left gutter |
 | syntax | C / C++ / Rust / Markdown, plus a common highlighter for other files. C/C++/Rust: Enter indents after `{([`, pairs `()[]{}""`, `gc` comments the line or selection |
-| footer | nerd-font mode/file icons; indent (`Tab-8` / `Space-2` / `Space-4`); clock + RSS on the right; Grok-style running accent bar underneath |
+| footer | nerd-font mode/file icons; indent (`Tab-8` / `Space-2` / `Space-4`); git branch + dirty `●`; clock + RSS on the right; Grok-style running accent bar underneath |
 | mouse | click to move, drag to select, wheel to scroll |
 | `Ctrl-c` / `Ctrl-v` | copy / paste selection: OSC 52 over SSH, local clipboard on the host. Same path as Space+E yank |
 | `y` / `c` / `d` / `p` | yank / change / delete / paste selection in the vim register (not the system clipboard) |
@@ -49,7 +49,7 @@ COAI_DEBUG=1 ./coai
 | `/` `n` `N` | search in the current buffer (case-sensitive), next, previous |
 | `Space` `h` | short coai manual (`Esc` / `q` close). `:ls` is still the buffer list |
 | tabs | open files as a bar on row 0. Click a tab to switch. Dirty files show `·` |
-| tomato | top-right: 45 min work, then 5 min idle, looping from start |
+| tomato | top-right: 45 min work, then 5 min idle; icon + mm:ss + 8-cell track |
 | `:bd` / `:bd!` | close current buffer (keep others). `!` discards dirty |
 | `:vs` / `Space` `v` | vertical split of the current file. `Space` `w` other pane |
 | `:q` / `:q!` | close this split, else this tab; last tab quits. `!` discards dirty |
@@ -68,9 +68,10 @@ COAI_DEBUG=1 ./coai
 | `Space` `p` | find files by path (fuzzy). Query + file list + preview. Arrows/`Ctrl-n`/`Ctrl-p` move, `Enter` open, `Esc` close |
 | `Space` `f` | find words in files (case-sensitive). List is `path:line`. `Enter` jumps to the match |
 | `Space` `l` | find in the current buffer (case-sensitive). `Enter` jumps to the line |
-| `Space` `t` | built-in terminal popup (`$SHELL`). Native mouse copy/paste. PgUp/PgDn scroll. Type `exit` to close |
-| `Space` `k` | agent: respond + prompt on the right. `Enter` send, `Esc` close. Mouse-drag in respond copies (no toast) |
-| `Space` `j` | Gerrit-style git diff: file list + original (HEAD) vs modified. `j`/`k` scroll, `n`/`p` next/prev file, `Enter` open, `Esc` close |
+| `Space` `t` | built-in terminal popup (`$SHELL`). Top/bottom rails. Drag copies inner text. `Ctrl-c` same. `Ctrl-v` paste. PgUp/PgDn scroll. Type `exit` to close |
+| `Space` | after 300ms, a which-key card of the Space map (no dim). Follow-up key still fires immediately |
+| `Space` `k` | agent: respond + prompt on the right. Markdown in respond; user turns as chips; busy caret while streaming. `Enter` send, `Esc` close. Mouse-drag in respond copies (no toast) |
+| `Space` `j` | Gerrit-style git diff: file list + original (HEAD) vs modified. Intra-line on a 1:1 change. `j`/`k` scroll, `n`/`p` next/prev file, `Enter` open, `Esc` close |
 | `Space` `g` | ctags jump to definition. One hit jumps; several open MATCHES + PREVIEW (`Enter` jump, `Esc` close) |
 | `Space` `b` | jump back (tag stack) |
 

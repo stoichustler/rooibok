@@ -10,6 +10,7 @@ struct Cell {
   Rgb fg = kTheme.text_primary;
   Rgb bg = kTheme.bg_base;
   bool reverse = false;
+  bool bold = false;
 };
 
 class Term {
@@ -26,8 +27,9 @@ class Term {
 
   void resize();
   void clear();
-  void put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse = false);
-  void put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reverse = false);
+  void put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse = false, bool bold = false);
+  void put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reverse = false,
+               bool bold = false);
   void fill_row(int y, int x, int n, Rgb bg);
   void dim();  // grey the current frame (popup backdrop)
   void cursor(int y, int x);
@@ -37,6 +39,7 @@ class Term {
   std::string paste_clipboard();  // local tools, then OSC 52 query, then last copy
   const std::string& last_paste() const { return paste_; }
   void mouse_tracking(bool on);
+  void mouse_any_event(bool on);  // 1003: capture drags so the host cannot native-select
   static void emergency_leave();  // restore tty from a crash handler
 
   struct Mouse {

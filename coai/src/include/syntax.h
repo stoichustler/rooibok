@@ -19,9 +19,11 @@ enum class Syn : uint8_t {
   Disabled,
   Heading,
   Code,
+  Alert,  // error / panic / TODO / FIXME — bold + error color
 };
 
 Rgb syn_color(Syn s);
+bool syn_bold(Syn s);
 extern const char* const kCommonKw[];
 extern const char* const kCKw[];
 extern const char* const kCTy[];

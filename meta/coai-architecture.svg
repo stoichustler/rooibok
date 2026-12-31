@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 900" role="img" aria-label="coai architecture">
+  <title>coai architecture</title>
+  <desc>One-binary Vim-like editor: Term, Editor, Buffer, popups, and the Grok agent path.</desc>
+  <defs>
+    <style>
+      .t { font-family: DejaVu Sans, Liberation Sans, sans-serif; }
+      .m { font-family: DejaVu Sans Mono, Liberation Mono, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1000" height="900" fill="#111113"/>
+
+  <text class="t" x="40" y="42" fill="#e879f9" font-size="18" font-weight="700">coai</text>
+  <text class="t" x="92" y="42" fill="#9a9aa8" font-size="14">one binary · no config · C++17 tty editor · Grok agent</text>
+
+  <!-- process -->
+  <rect x="40" y="62" width="920" height="86" rx="10" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="t" x="56" y="84" fill="#a1a1aa" font-size="11" letter-spacing="1.2">PROCESS</text>
+
+  <rect x="56" y="96" width="150" height="36" rx="8" fill="#25252c" stroke="#4a4a55"/>
+  <text class="m" x="131" y="118" text-anchor="middle" fill="#e8e8ed" font-size="13">main.cc</text>
+  <text class="t" x="222" y="118" fill="#6b6b78" font-size="14">→</text>
+  <rect x="244" y="96" width="210" height="36" rx="8" fill="#25252c" stroke="#4a4a55"/>
+  <text class="m" x="349" y="118" text-anchor="middle" fill="#e8e8ed" font-size="13">Term</text>
+  <text class="t" x="470" y="118" fill="#6b6b78" font-size="14">→</text>
+  <rect x="492" y="96" width="250" height="36" rx="8" fill="#1c2430" stroke="#e879f9" stroke-opacity="0.7"/>
+  <text class="m" x="617" y="118" text-anchor="middle" fill="#e8e8ed" font-size="13">Editor::run()</text>
+  <text class="t" x="760" y="110" fill="#9a9aa8" font-size="11">raw tty · mouse</text>
+  <text class="t" x="760" y="126" fill="#9a9aa8" font-size="11">OSC 52 clipboard</text>
+
+  <!-- editor core -->
+  <rect x="40" y="168" width="920" height="268" rx="12" fill="#16161c" stroke="#e879f9" stroke-opacity="0.4"/>
+  <text class="t" x="56" y="192" fill="#e879f9" font-size="14" font-weight="700">Editor</text>
+  <text class="t" x="944" y="192" text-anchor="end" fill="#9a9aa8" font-size="12">owns the loop · draw · keys · mouse</text>
+
+  <rect x="56" y="208" width="288" height="100" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="200" y="230" text-anchor="middle" fill="#e8e8ed" font-size="13">Buffer</text>
+  <text class="t" x="70" y="252" fill="#9a9aa8" font-size="11">lines · load / save · dirty</text>
+  <text class="t" x="70" y="270" fill="#9a9aa8" font-size="11">filetype · indent · syntax tokens</text>
+  <text class="t" x="70" y="288" fill="#9a9aa8" font-size="11">C / C++ / Rust / Markdown / common</text>
+
+  <rect x="356" y="208" width="288" height="100" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="500" y="230" text-anchor="middle" fill="#e8e8ed" font-size="13">chrome</text>
+  <text class="t" x="370" y="252" fill="#9a9aa8" font-size="11">tabs · gutter line # · git stripe</text>
+  <text class="t" x="370" y="270" fill="#9a9aa8" font-size="11">soft wrap · split · tomato 45 / 5</text>
+  <text class="t" x="370" y="288" fill="#9a9aa8" font-size="11">footer icons · clock · RSS · accent bar</text>
+
+  <rect x="656" y="208" width="288" height="100" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="800" y="230" text-anchor="middle" fill="#e8e8ed" font-size="13">vim core</text>
+  <text class="t" x="670" y="252" fill="#9a9aa8" font-size="11">hjkl · i a I A o O · counts</text>
+  <text class="t" x="670" y="270" fill="#9a9aa8" font-size="11">y c d p · dw diw · u Ctrl-r</text>
+  <text class="t" x="670" y="288" fill="#9a9aa8" font-size="11">/ n N · :w :q :e · %s preview</text>
+
+  <!-- modules -->
+  <text class="t" x="56" y="334" fill="#a1a1aa" font-size="11" letter-spacing="1.2">MODULES</text>
+  <rect x="56" y="346" width="118" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="115" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">Tree</text>
+  <text class="t" x="115" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">Space E</text>
+  <text class="t" x="115" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">cwd · open / hex</text>
+
+  <rect x="186" y="346" width="118" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="245" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">Finder</text>
+  <text class="t" x="245" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">Space p f l o</text>
+  <text class="t" x="245" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">files · words · outline</text>
+
+  <rect x="316" y="346" width="118" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="375" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">Shell</text>
+  <text class="t" x="375" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">Space t</text>
+  <text class="t" x="375" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">pty · $SHELL</text>
+
+  <rect x="446" y="346" width="118" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="505" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">DiffView</text>
+  <text class="t" x="505" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">Space j</text>
+  <text class="t" x="505" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">HEAD vs buffer</text>
+
+  <rect x="576" y="346" width="118" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="635" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">Tags</text>
+  <text class="t" x="635" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">Space g b</text>
+  <text class="t" x="635" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">ctags · jump stack</text>
+
+  <rect x="706" y="346" width="118" height="70" rx="8" fill="#241828" stroke="#e879f9" stroke-opacity="0.65"/>
+  <text class="m" x="765" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">Agent</text>
+  <text class="t" x="765" y="388" text-anchor="middle" fill="#e879f9" font-size="10">Space k</text>
+  <text class="t" x="765" y="404" text-anchor="middle" fill="#9a9aa8" font-size="10">right pane</text>
+
+  <rect x="836" y="346" width="108" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="m" x="890" y="370" text-anchor="middle" fill="#e8e8ed" font-size="12">debug</text>
+  <text class="t" x="890" y="388" text-anchor="middle" fill="#9a9aa8" font-size="10">-d / COAI_DEBUG</text>
+  <text class="t" x="890" y="404" text-anchor="middle" fill="#6b6b78" font-size="10">tty restore</text>
+
+  <!-- screen -->
+  <rect x="40" y="456" width="560" height="248" rx="12" fill="#0e0e12" stroke="#3a3a44"/>
+  <text class="t" x="56" y="478" fill="#a1a1aa" font-size="11" letter-spacing="1.2">SCREEN</text>
+  <rect x="56" y="490" width="400" height="22" rx="4" fill="#1c1c21"/>
+  <text class="m" x="68" y="506" fill="#9a9aa8" font-size="11">README.md · editor.cc</text>
+  <text class="t" x="430" y="506" text-anchor="end" fill="#f87171" font-size="10">45:00</text>
+  <rect x="464" y="490" width="120" height="22" rx="4" fill="#1c1c21"/>
+  <text class="m" x="524" y="506" text-anchor="middle" fill="#e879f9" font-size="11">agent</text>
+
+  <rect x="56" y="518" width="36" height="128" rx="4" fill="#16161c"/>
+  <text class="m" x="74" y="540" text-anchor="middle" fill="#6b6b78" font-size="10">1</text>
+  <text class="m" x="74" y="556" text-anchor="middle" fill="#6b6b78" font-size="10">2</text>
+  <text class="m" x="74" y="572" text-anchor="middle" fill="#34d399" font-size="10">+</text>
+  <text class="m" x="74" y="588" text-anchor="middle" fill="#fbbf24" font-size="10">~</text>
+  <rect x="100" y="518" width="356" height="128" rx="4" fill="#141418"/>
+  <text class="m" x="112" y="540" fill="#c4c4ce" font-size="11"># Collabrate with AI</text>
+  <text class="m" x="112" y="558" fill="#6b6b78" font-size="11">Vim-like terminal editor</text>
+  <text class="m" x="112" y="576" fill="#7dd3fc" font-size="11">int Editor::run()</text>
+  <rect x="464" y="518" width="120" height="128" rx="4" fill="#1a121c" stroke="#e879f9" stroke-opacity="0.35"/>
+  <text class="t" x="524" y="548" text-anchor="middle" fill="#9a9aa8" font-size="10">respond</text>
+  <text class="t" x="524" y="568" text-anchor="middle" fill="#6b6b78" font-size="10">+</text>
+  <text class="t" x="524" y="588" text-anchor="middle" fill="#9a9aa8" font-size="10">prompt</text>
+  <text class="t" x="524" y="614" text-anchor="middle" fill="#6b6b78" font-size="9">Enter send</text>
+
+  <rect x="56" y="654" width="528" height="20" rx="4" fill="#1c1c21"/>
+  <text class="m" x="68" y="668" fill="#e879f9" font-size="10">NOR</text>
+  <text class="t" x="110" y="668" fill="#9a9aa8" font-size="10">README.md  Space-2  14:32</text>
+  <rect x="56" y="678" width="528" height="6" rx="3" fill="#e879f9" fill-opacity="0.85"/>
+
+  <!-- agent path -->
+  <rect x="620" y="456" width="340" height="248" rx="12" fill="#18141c" stroke="#e879f9" stroke-opacity="0.45"/>
+  <text class="t" x="636" y="478" fill="#e879f9" font-size="11" letter-spacing="1.2">AGENT PATH</text>
+  <text class="t" x="636" y="506" fill="#c4c4ce" font-size="12">1. Editor::send_agent()</text>
+  <text class="t" x="636" y="528" fill="#c4c4ce" font-size="12">2. Agent forks curl -N POST</text>
+  <text class="m" x="650" y="550" fill="#9a9aa8" font-size="11">/v1/chat/completions  stream</text>
+  <text class="t" x="636" y="572" fill="#c4c4ce" font-size="12">3. pump() reads SSE deltas</text>
+  <text class="t" x="636" y="594" fill="#c4c4ce" font-size="12">4. draw_agent() paints pane</text>
+  <rect x="636" y="614" width="308" height="70" rx="8" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="t" x="790" y="636" text-anchor="middle" fill="#9a9aa8" font-size="11">auth / model</text>
+  <text class="m" x="790" y="656" text-anchor="middle" fill="#e8e8ed" font-size="11">XAI_API_KEY · COAI_*</text>
+  <text class="t" x="790" y="672" text-anchor="middle" fill="#6b6b78" font-size="10">~/.grok/config.toml · grok-4.6</text>
+
+  <!-- helpers + modes -->
+  <rect x="40" y="724" width="920" height="152" rx="10" fill="#1c1c21" stroke="#3a3a44"/>
+  <text class="t" x="56" y="746" fill="#a1a1aa" font-size="11" letter-spacing="1.2">HELPERS  ·  not objects of their own loop</text>
+  <text class="m" x="56" y="770" fill="#c4c4ce" font-size="12">theme</text>
+  <text class="t" x="118" y="770" fill="#6b6b78" font-size="12">24 / 8 / 4-bit SGR</text>
+  <text class="m" x="280" y="770" fill="#c4c4ce" font-size="12">utf8</text>
+  <text class="t" x="328" y="770" fill="#6b6b78" font-size="12">width · CJK wrap</text>
+  <text class="m" x="470" y="770" fill="#c4c4ce" font-size="12">syntax</text>
+  <text class="t" x="534" y="770" fill="#6b6b78" font-size="12">line-start state</text>
+  <text class="m" x="680" y="770" fill="#c4c4ce" font-size="12">indent</text>
+  <text class="t" x="744" y="770" fill="#6b6b78" font-size="12">Zed detect · modeline · editorconfig</text>
+
+  <text class="t" x="56" y="800" fill="#a1a1aa" font-size="11" letter-spacing="1.2">MODES</text>
+  <text class="m" x="56" y="824" fill="#e879f9" font-size="12">Normal</text>
+  <text class="m" x="128" y="824" fill="#c4c4ce" font-size="12">Insert</text>
+  <text class="m" x="196" y="824" fill="#c4c4ce" font-size="12">Command</text>
+  <text class="m" x="286" y="824" fill="#c4c4ce" font-size="12">Tree</text>
+  <text class="m" x="342" y="824" fill="#c4c4ce" font-size="12">Find</text>
+  <text class="m" x="396" y="824" fill="#c4c4ce" font-size="12">Shell</text>
+  <text class="m" x="456" y="824" fill="#c4c4ce" font-size="12">Agent</text>
+  <text class="m" x="522" y="824" fill="#c4c4ce" font-size="12">Subst</text>
+  <text class="m" x="588" y="824" fill="#c4c4ce" font-size="12">Diff</text>
+  <text class="m" x="640" y="824" fill="#c4c4ce" font-size="12">Search</text>
+  <text class="m" x="714" y="824" fill="#c4c4ce" font-size="12">Help</text>
+  <text class="t" x="56" y="852" fill="#6b6b78" font-size="11">splash once at start. Agent is a child curl, not a library. Needs a tty. Default https://api.x.ai/v1.</text>
+</svg>

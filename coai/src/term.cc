@@ -277,16 +277,17 @@ void Term::clear() {
   std::fill(cur_.begin(), cur_.end(), blank);
 }
 
-void Term::put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse) {
+void Term::put(int y, int x, char32_t ch, Rgb fg, Rgb bg, bool reverse, bool bold) {
   if (y < 0 || x < 0 || y >= rows_ || x >= cols_) return;
   Cell& c = cur_[static_cast<size_t>(y * cols_ + x)];
   c.ch = ch;  // 0 = skip cell (right half of a wide rune), like Vim ScreenLines
   c.fg = fg;
   c.bg = bg;
   c.reverse = reverse;
+  c.bold = bold;
 }
 
-void Term::put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reverse) {
+void Term::put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reverse, bool bold) {
   size_t i = 0;
   int col = x;
   while (i < s.size() && col < cols_) {
@@ -299,8 +300,8 @@ void Term::put_str(int y, int x, const std::string& s, Rgb fg, Rgb bg, bool reve
       continue;
     }
     if (col + w > cols_) break;
-    put(y, col, cp, fg, bg, reverse);
-    if (w == 2 && col + 1 < cols_) put(y, col + 1, 0, fg, bg, reverse);
+    put(y, col, cp, fg, bg, reverse, bold);
+    if (w == 2 && col + 1 < cols_) put(y, col + 1, 0, fg, bg, reverse, bold);
     col += w;
     i += n;
   }
@@ -343,6 +344,11 @@ void Term::hide_cursor() { cursor_on_ = false; }
 
 void Term::mouse_tracking(bool on) {
   const char* seq = on ? "\x1b[?1000h\x1b[?1002h\x1b[?1006h" : "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
+  write_all(seq, std::strlen(seq));
+}
+
+void Term::mouse_any_event(bool on) {
+  const char* seq = on ? "\x1b[?1003h" : "\x1b[?1003l";
   write_all(seq, std::strlen(seq));
 }
 
@@ -469,17 +475,20 @@ void Term::present() {
   Rgb last_fg = {255, 255, 255};
   Rgb last_bg = {0, 0, 0};
   bool last_rev = false;
+  bool last_bold = false;
   bool have = false;
   int last_y = -2, last_x = -2;
 
   auto emit_style = [&](const Cell& c) {
     out += sgr_reset();
+    if (c.bold) out += "\x1b[1m";
     if (c.reverse) out += "\x1b[7m";
     out += sgr_fg(c.fg);
     out += sgr_bg(c.bg);
     last_fg = c.fg;
     last_bg = c.bg;
     last_rev = c.reverse;
+    last_bold = c.bold;
     have = true;
   };
 
@@ -488,7 +497,8 @@ void Term::present() {
       const Cell& c = cur_[static_cast<size_t>(y * cols_ + x)];
       const Cell& p = prev_[static_cast<size_t>(y * cols_ + x)];
       if (!first_ && c.ch == p.ch && c.fg.r == p.fg.r && c.fg.g == p.fg.g && c.fg.b == p.fg.b &&
-          c.bg.r == p.bg.r && c.bg.g == p.bg.g && c.bg.b == p.bg.b && c.reverse == p.reverse) {
+          c.bg.r == p.bg.r && c.bg.g == p.bg.g && c.bg.b == p.bg.b && c.reverse == p.reverse &&
+          c.bold == p.bold) {
         continue;
       }
       if (c.ch == 0) {
@@ -503,9 +513,9 @@ void Term::present() {
           }
           Cell sp = c;
           sp.ch = U' ';
-          if (!have || sp.reverse != last_rev || sp.fg.r != last_fg.r || sp.fg.g != last_fg.g ||
-              sp.fg.b != last_fg.b || sp.bg.r != last_bg.r || sp.bg.g != last_bg.g ||
-              sp.bg.b != last_bg.b) {
+          if (!have || sp.reverse != last_rev || sp.bold != last_bold || sp.fg.r != last_fg.r ||
+              sp.fg.g != last_fg.g || sp.fg.b != last_fg.b || sp.bg.r != last_bg.r ||
+              sp.bg.g != last_bg.g || sp.bg.b != last_bg.b) {
             emit_style(sp);
           }
           out += ' ';
@@ -519,9 +529,9 @@ void Term::present() {
         std::snprintf(buf, sizeof(buf), "\x1b[%d;%dH", y + 1, x + 1);
         out += buf;
       }
-      if (!have || c.reverse != last_rev || c.fg.r != last_fg.r || c.fg.g != last_fg.g ||
-          c.fg.b != last_fg.b || c.bg.r != last_bg.r || c.bg.g != last_bg.g ||
-          c.bg.b != last_bg.b) {
+      if (!have || c.reverse != last_rev || c.bold != last_bold || c.fg.r != last_fg.r ||
+          c.fg.g != last_fg.g || c.fg.b != last_fg.b || c.bg.r != last_bg.r ||
+          c.bg.g != last_bg.g || c.bg.b != last_bg.b) {
         emit_style(c);
       }
       char enc[4];
@@ -637,6 +647,30 @@ int Term::decode_escape() {
   n = ::read(STDIN_FILENO, buf, 1);
   if (n <= 0) return kKeyEsc;
   if (buf[0] == '<') return decode_mouse();
+  // X10 mouse (no SGR 1006): ESC [ M Cb Cx Cy
+  if (buf[0] == 'M') {
+    char raw[3];
+    size_t got = 0;
+    while (got < 3) {
+      if (poll(&p, 1, 50) <= 0) break;
+      n = ::read(STDIN_FILENO, raw + got, 1);
+      if (n <= 0) break;
+      ++got;
+    }
+    if (got == 3) {
+      int cb = static_cast<unsigned char>(raw[0]) - 32;
+      mouse_.press = (cb & 3) != 3;
+      mouse_.motion = (cb & 32) != 0;
+      mouse_.shift = (cb & 4) != 0;
+      mouse_.button = cb & ~(32 | 16 | 8 | 4);
+      if ((cb & 3) == 3) mouse_.button = 3;
+      mouse_.x = static_cast<unsigned char>(raw[1]) - 33;
+      mouse_.y = static_cast<unsigned char>(raw[2]) - 33;
+      have_mouse_ = true;
+      return kKeyMouse;
+    }
+    return kKeyMouse;
+  }
   int k = arrow_key(buf[0]);
   if (k) return k;
   // CSI 1;5A  / 1A / 5A  (modifiers or numeric prefix before the letter)

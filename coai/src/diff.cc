@@ -3,9 +3,11 @@
 #include <fcntl.h>
 #include <sstream>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 
@@ -218,6 +220,107 @@ std::vector<DiffRow> align(const std::vector<std::string>& a, const std::vector<
   return rows;
 }
 
+struct WordTok {
+  size_t a = 0;
+  size_t b = 0;
+};
+
+std::vector<WordTok> word_toks(const std::string& s) {
+  std::vector<WordTok> out;
+  size_t i = 0;
+  while (i < s.size()) {
+    size_t a = i;
+    unsigned char c = static_cast<unsigned char>(s[i]);
+    if (std::isspace(c)) {
+      while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    } else {
+      while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    }
+    out.push_back({a, i});
+  }
+  return out;
+}
+
+void word_hl(const std::string& a, const std::string& b, std::vector<DiffHl>* ha,
+             std::vector<DiffHl>* hb) {
+  ha->clear();
+  hb->clear();
+  if (a.size() > 400 || b.size() > 400) return;
+  auto ta = word_toks(a);
+  auto tb = word_toks(b);
+  const int n = static_cast<int>(ta.size());
+  const int m = static_cast<int>(tb.size());
+  if (n == 0 && m == 0) return;
+  std::vector<std::vector<int>> dp(static_cast<size_t>(n + 1),
+                                   std::vector<int>(static_cast<size_t>(m + 1), 0));
+  auto eq = [&](int i, int j) {
+    const WordTok& x = ta[static_cast<size_t>(i)];
+    const WordTok& y = tb[static_cast<size_t>(j)];
+    size_t nx = x.b - x.a;
+    size_t ny = y.b - y.a;
+    return nx == ny && a.compare(x.a, nx, b, y.a, ny) == 0;
+  };
+  for (int i = n - 1; i >= 0; --i) {
+    for (int j = m - 1; j >= 0; --j) {
+      if (eq(i, j))
+        dp[static_cast<size_t>(i)][static_cast<size_t>(j)] =
+            dp[static_cast<size_t>(i + 1)][static_cast<size_t>(j + 1)] + 1;
+      else
+        dp[static_cast<size_t>(i)][static_cast<size_t>(j)] =
+            std::max(dp[static_cast<size_t>(i + 1)][static_cast<size_t>(j)],
+                     dp[static_cast<size_t>(i)][static_cast<size_t>(j + 1)]);
+    }
+  }
+  int i = 0, j = 0;
+  while (i < n && j < m) {
+    if (eq(i, j)) {
+      ++i;
+      ++j;
+    } else if (dp[static_cast<size_t>(i + 1)][static_cast<size_t>(j)] >=
+               dp[static_cast<size_t>(i)][static_cast<size_t>(j + 1)]) {
+      ha->push_back({ta[static_cast<size_t>(i)].a, ta[static_cast<size_t>(i)].b});
+      ++i;
+    } else {
+      hb->push_back({tb[static_cast<size_t>(j)].a, tb[static_cast<size_t>(j)].b});
+      ++j;
+    }
+  }
+  while (i < n) {
+    ha->push_back({ta[static_cast<size_t>(i)].a, ta[static_cast<size_t>(i)].b});
+    ++i;
+  }
+  while (j < m) {
+    hb->push_back({tb[static_cast<size_t>(j)].a, tb[static_cast<size_t>(j)].b});
+    ++j;
+  }
+}
+
+void intra_line(std::vector<DiffRow>* rows) {
+  if (!rows) return;
+  for (size_t i = 0; i + 1 < rows->size(); ++i) {
+    DiffRow& d = (*rows)[i];
+    DiffRow& a = (*rows)[i + 1];
+    if (d.left_kind != DiffRow::Del || d.right_kind != DiffRow::Gap) continue;
+    if (a.left_kind != DiffRow::Gap || a.right_kind != DiffRow::Add) continue;
+    bool prev_ok = (i == 0) || (*rows)[i - 1].left_kind != DiffRow::Del;
+    bool next_ok = (i + 2 >= rows->size()) || (*rows)[i + 2].right_kind != DiffRow::Add;
+    if (!prev_ok || !next_ok) continue;
+    word_hl(d.left, a.right, &d.left_hl, &a.right_hl);
+    auto drop_ws = [](std::vector<DiffHl>* h, const std::string& s) {
+      h->erase(std::remove_if(h->begin(), h->end(),
+                              [&](const DiffHl& x) {
+                                for (size_t i = x.a; i < x.b && i < s.size(); ++i) {
+                                  if (!std::isspace(static_cast<unsigned char>(s[i]))) return false;
+                                }
+                                return true;
+                              }),
+               h->end());
+    };
+    drop_ws(&d.left_hl, d.left);
+    drop_ws(&a.right_hl, a.right);
+  }
+}
+
 }  // namespace
 
 bool DiffView::open() {
@@ -332,6 +435,7 @@ void DiffView::load(size_t i, const std::string& cur_path, const std::vector<std
     new_l = read_worktree(f.path);
   }
   rows_ = align(old_l, new_l);
+  intra_line(&rows_);
 }
 
 int DiffView::first_change() const {
@@ -387,4 +491,27 @@ std::vector<char> DiffView::line_marks(const std::string& path, const std::vecto
     ++ri;
   }
   return marks;
+}
+
+std::string DiffView::branch() {
+  timespec now {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  long ms = (now.tv_sec - branch_ts_.tv_sec) * 1000L +
+            (now.tv_nsec - branch_ts_.tv_nsec) / 1000000L;
+  if (branch_ts_.tv_sec != 0 && ms >= 0 && ms < 1000) return branch_;
+  branch_ts_ = now;
+  const char* argv[] = {"git", "rev-parse", "--abbrev-ref", "HEAD", nullptr};
+  std::string r = run_git(argv);
+  while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) r.pop_back();
+  if (r.empty() || r == "HEAD") {
+    const char* inside[] = {"git", "rev-parse", "--is-inside-work-tree", nullptr};
+    std::string w = run_git(inside);
+    while (!w.empty() && (w.back() == '\n' || w.back() == '\r')) w.pop_back();
+    if (w != "true") {
+      branch_.clear();
+      return branch_;
+    }
+  }
+  branch_ = r;
+  return branch_;
 }

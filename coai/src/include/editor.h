@@ -41,6 +41,8 @@ class Editor {
   void draw_subst();
   void draw_diff();
   void draw_help();
+  void draw_which_key();
+  void arm_space();
   bool handle_normal(int k);
   bool handle_insert(int k);
   bool handle_command(int k);
@@ -49,11 +51,13 @@ class Editor {
   bool handle_find(int k);
   bool handle_find_mouse();
   bool handle_shell(int k);
+  bool handle_shell_mouse();
+  void copy_shell_sel();
   bool handle_agent(int k);
   bool handle_agent_mouse();
   void open_agent();
   void send_agent();
-  std::vector<std::string> wrap_text(const std::string& s, int width) const;
+
   void open_tree();
   bool idle() const;
   void sync_splash();
@@ -176,7 +180,7 @@ class Editor {
   int text_top() const;
   int text_inner_h() const;
   bool click_tab(int mx);
-  void pomo_label(char* out, size_t n, Rgb* fg) const;
+  void pomo_label(char* out, size_t n, Rgb* fg, int* fill) const;
   int pomo_width() const;
 
   Term& term_;
@@ -192,6 +196,7 @@ class Editor {
   bool want_quit_ = false;
   int exit_code_ = 0;
   bool space_pending_ = false;
+  timespec space_t0_{};
   bool g_pending_ = false;
   bool name_pending_ = false;
   bool save_ask_pending_ = false;
@@ -214,7 +219,13 @@ class Editor {
   size_t find_sel_ = 0;
   int find_top_ = 0;
   Shell shell_;
+  int shell_sel_ay_ = -1;
+  int shell_sel_ax_ = 0;
+  int shell_sel_by_ = -1;
+  int shell_sel_bx_ = 0;
+  bool shell_drag_ = false;
   bool splash_ = true;
+  bool want_scratch_ = false;  // :n empty buffer, not idle splash
   bool sel_on_ = false;
   bool sel_line_ = false;
   size_t sel_row_ = 0;

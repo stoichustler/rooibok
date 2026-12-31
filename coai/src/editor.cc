@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -24,6 +25,12 @@ constexpr int kPadV = 1;
 constexpr int kPadH = 2;
 constexpr int kFooter = 2;  // status + accent bar
 const char kCmdPrefix[] = " > ";
+
+struct HelpItem {
+  const char* icon;
+  const char* key;
+  const char* desc;
+};
 
 struct Box {
   int y, x, w, h;
@@ -54,17 +61,44 @@ Box tree_box(int rows, int cols) {
   return b;
 }
 
+constexpr int kTermPad = 1;
+
+void shell_inner(int rows, int cols, Box* b, int* tx, int* ty, int* iw, int* ih) {
+  *b = tree_box(rows, cols);
+  *iw = std::max(1, b->w - 2 * kTermPad);
+  *ih = std::max(1, b->h - 2);  // top + bottom rails
+  *tx = b->x + kTermPad;
+  *ty = b->y + 1;
+}
+
+void shell_sel_norm(int* y0, int* x0, int* y1, int* x1) {
+  if (*y0 > *y1 || (*y0 == *y1 && *x0 > *x1)) {
+    std::swap(*y0, *y1);
+    std::swap(*x0, *x1);
+  }
+}
+
+bool shell_sel_hit(int y, int x, int y0, int x0, int y1, int x1) {
+  if (y0 < 0) return false;
+  shell_sel_norm(&y0, &x0, &y1, &x1);
+  if (y < y0 || y > y1) return false;
+  if (y0 == y1) return x >= x0 && x <= x1;
+  if (y == y0) return x >= x0;
+  if (y == y1) return x <= x1;
+  return true;
+}
+
 Rgb match_bg() { return kTheme.accent; }
 
 void clip_put(Term& term, int y, int x, int max_w, const std::string& s, Rgb fg, Rgb bg,
-              bool reverse) {
+              bool reverse, bool bold = false) {
   if (max_w <= 0) return;
   int dw = display_width(s, s.size());
   std::string slice = s;
   if (dw > max_w) {
     slice.resize(byte_at_width(s, max_w));
   }
-  term.put_str(y, x, slice, fg, bg, reverse);
+  term.put_str(y, x, slice, fg, bg, reverse, bold);
 }
 
 void put_match_span(Term& term, int y, int x, int max_w, const std::string& s, size_t col, size_t len,
@@ -82,8 +116,188 @@ void put_match_span(Term& term, int y, int x, int max_w, const std::string& s, s
   clip_put(term, y, x + x0, hw, s.substr(col, end - col), kTheme.text_primary, match_bg(), false);
 }
 
+void put_byte_hl(Term& term, int y, int x, int max_w, const std::string& s, size_t a, size_t b, Rgb fg,
+                 Rgb bg) {
+  if (max_w < 1 || a >= b || a >= s.size()) return;
+  if (b > s.size()) b = s.size();
+  int x0 = display_width(s, a);
+  int x1 = display_width(s, b);
+  if (x0 >= max_w) return;
+  int hw = x1 - x0;
+  if (x0 + hw > max_w) hw = max_w - x0;
+  if (hw < 1) return;
+  clip_put(term, y, x + x0, hw, s.substr(a, b - a), fg, bg, false);
+}
+
+Rgb mix_rgb(Rgb a, Rgb b, int aw, int bw) {
+  auto m = [&](uint8_t x, uint8_t y) {
+    return static_cast<uint8_t>((x * aw + y * bw) / (aw + bw));
+  };
+  return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b)};
+}
+
+std::vector<std::string> wrap_plain(const std::string& s, int width) {
+  std::vector<std::string> out;
+  if (width < 1) width = 1;
+  std::string cur;
+  auto flush = [&]() {
+    while (!cur.empty() && cur.back() == ' ') cur.pop_back();
+    out.push_back(cur);
+    cur.clear();
+  };
+  for (size_t i = 0; i < s.size();) {
+    if (s[i] == '\n') {
+      flush();
+      ++i;
+      continue;
+    }
+    char32_t cp;
+    size_t n = utf8_decode(s.data() + i, s.size() - i, &cp);
+    if (!n) break;
+    int rw = rune_width(cp);
+    if (rw <= 0) {
+      i += n;
+      continue;
+    }
+    int cw = display_width(cur, cur.size());
+    if (cw + rw > width && !cur.empty()) {
+      flush();
+      if (cp == U' ') {
+        i += n;
+        continue;
+      }
+    }
+    cur.append(s.data() + i, n);
+    i += n;
+  }
+  if (!cur.empty() || out.empty()) flush();
+  return out;
+}
+
+struct MdSeg {
+  std::string s;
+  std::vector<Syn> tok;
+};
+
+void wrap_md(const std::string& line, const std::vector<Syn>& tok, int width, std::vector<MdSeg>* out) {
+  if (width < 1) width = 1;
+  MdSeg cur;
+  auto syn_at = [&](size_t i) { return i < tok.size() ? tok[i] : Syn::Text; };
+  auto flush = [&]() {
+    out->push_back(std::move(cur));
+    cur = {};
+  };
+  for (size_t i = 0; i < line.size();) {
+    char32_t cp;
+    size_t n = utf8_decode(line.data() + i, line.size() - i, &cp);
+    if (!n) break;
+    int rw = rune_width(cp);
+    if (rw <= 0) {
+      i += n;
+      continue;
+    }
+    int cw = display_width(cur.s, cur.s.size());
+    if (cw + rw > width && !cur.s.empty()) {
+      flush();
+      if (cp == U' ') {
+        i += n;
+        continue;
+      }
+    }
+    cur.s.append(line.data() + i, n);
+    for (size_t k = 0; k < n; ++k) cur.tok.push_back(syn_at(i + k));
+    i += n;
+  }
+  if (!cur.s.empty() || out->empty()) flush();
+}
+
+void clip_put_syn(Term& term, int y, int x, int max_w, const std::string& s, const std::vector<Syn>& tok,
+                  Rgb fg0, Rgb bg) {
+  if (max_w <= 0) return;
+  int col = 0;
+  size_t i = 0;
+  while (i < s.size() && col < max_w) {
+    char32_t cp;
+    size_t n = utf8_decode(s.data() + i, s.size() - i, &cp);
+    if (!n) break;
+    int rw = rune_width(cp);
+    if (rw <= 0) {
+      i += n;
+      continue;
+    }
+    if (col + rw > max_w) break;
+    Rgb fg = i < tok.size() ? syn_color(tok[i]) : fg0;
+    bool bold = i < tok.size() && syn_bold(tok[i]);
+    char enc[4];
+    size_t en = utf8_encode(cp, enc);
+    clip_put(term, y, x + col, rw, std::string(enc, en), fg, bg, false, bold);
+    col += rw;
+    i += n;
+  }
+}
+
+struct AgentVis {
+  std::string s;
+  bool user = false;
+  bool chip = false;
+  std::vector<Syn> tok;
+};
+
+int agent_wrap_w(int reply_w) {
+  int inner = reply_w - 2;
+  return inner > 4 ? inner - 4 : (inner > 1 ? inner - 1 : 1);
+}
+
+std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w) {
+  std::vector<AgentVis> lines;
+  int md_state = 0;
+  for (const auto& t : turns) {
+    if (t.user) {
+      int ww = wrap_w > 2 ? wrap_w - 2 : wrap_w;
+      auto wrapped = wrap_plain(t.text, ww);
+      for (size_t i = 0; i < wrapped.size(); ++i) {
+        AgentVis v;
+        v.s = wrapped[i];
+        v.user = true;
+        v.chip = (i == 0);
+        lines.push_back(std::move(v));
+      }
+    } else {
+      size_t p = 0;
+      const std::string& text = t.text;
+      for (;;) {
+        size_t nl = text.find('\n', p);
+        std::string line = text.substr(p, nl == std::string::npos ? nl : nl - p);
+        if (line.empty() && nl == std::string::npos && p == text.size() && p > 0) break;
+        std::vector<Syn> tok;
+        md_state = highlight_line("markdown", line, md_state, &tok);
+        std::vector<MdSeg> segs;
+        wrap_md(line, tok, wrap_w, &segs);
+        for (auto& seg : segs) {
+          AgentVis v;
+          v.s = std::move(seg.s);
+          v.tok = std::move(seg.tok);
+          lines.push_back(std::move(v));
+        }
+        if (nl == std::string::npos) break;
+        p = nl + 1;
+      }
+    }
+    lines.push_back({});
+  }
+  return lines;
+}
+
 void draw_hline(Term& term, int y, int x, int n, char32_t ch, Rgb fg, Rgb bg) {
   for (int i = 0; i < n; ++i) term.put(y, x + i, ch, fg, bg);
+}
+
+void draw_shell_rail(Term& term, int y, int x, int w, Rgb border, Rgb bg, bool top) {
+  if (w < 2) return;
+  term.fill_row(y, x, w, bg);
+  term.put(y, x, top ? U'╭' : U'╰', border, bg);
+  draw_hline(term, y, x + 1, w - 2, U'─', border, bg);
+  term.put(y, x + w - 1, top ? U'╮' : U'╯', border, bg);
 }
 
 Box find_query_box(int rows, int cols) { return command_box(rows, cols); }
@@ -344,6 +558,47 @@ void draw_run_bar(Term& term, int y) {
     term.put(y, x, U'─', c, kTheme.bg_dark);
   }
 }
+
+const HelpItem kHelp[] = {
+    {"", "hjkl", "move"},
+    {"󰁨", "gg G", "top / bottom"},
+    {"", "i a o", "insert"},
+    {"󰕌", "u C-r", "undo / redo"},
+    {"󰆴", "x dw dd", "delete"},
+    {"󰆏", "y c p", "yank / change"},
+    {"󰍉", "/ n N", "search"},
+    {"󰆍", "C-c C-v", "clipboard"},
+    {"󰏪", "Tab", "complete"},
+    {"󰆉", "gc", "comment line / sel"},
+    {"󰈞", ":w :q", "write / quit"},
+    {"󰈔", ":n", "new file"},
+    {"", ":google", "2-space indent (override)"},
+    {"", ":linux", "8-col tabs (override)"},
+    {"", "␣ e", "file tree"},
+    {"󰈞", "␣ p", "find files"},
+    {"󰍉", "␣ f", "words in files"},
+    {"󰍉", "␣ l", "words in buffer"},
+    {"󰓻", "␣ g", "go to def"},
+    {"󰁮", "␣ b", "tag back"},
+    {"󰈙", "␣ o", "outline"},
+    {"", "␣ j", "git diff"},
+    {"󰯌", "␣ v", "vsplit"},
+    {"󰯌", "␣ w", "other pane"},
+    {"", "␣ t", "terminal"},
+    {"󰚩", "␣ k", "agent"},
+    {"󰋖", "␣ h", "this help"},
+    {"󰈔", ":ls", "buffers"},
+    {"󰌑", "Enter", "tree: open"},
+    {"󰓩", "t", "tree: tab"},
+    {"󰯌", "s", "tree: split"},
+    {"󰗮", "h", "tree: hex"},
+    {"󰁮", "x", "tree: fold"},
+    {"󰐕", "a", "tree: add"},
+    {"󰏫", "m", "tree: rename"},
+    {"󰆏", "yr", "tree: yank rel"},
+    {"󰆏", "ya", "tree: yank abs"},
+    {nullptr, nullptr, nullptr},
+};
 }  // namespace
 
 Editor::Editor(Term& term, bool splash) : term_(term), splash_(splash) {
@@ -372,7 +627,7 @@ std::string tab_name(const Buffer& b) {
   return p;
 }
 
-void Editor::pomo_label(char* out, size_t n, Rgb* fg) const {
+void Editor::pomo_label(char* out, size_t n, Rgb* fg, int* fill) const {
   timespec now {};
   clock_gettime(CLOCK_MONOTONIC, &now);
   long elapsed = (now.tv_sec - pomo_t0_.tv_sec);
@@ -382,29 +637,43 @@ void Editor::pomo_label(char* out, size_t n, Rgb* fg) const {
   long cycle = kWork + kIdle;
   long t = elapsed % cycle;
   bool work = t < kWork;
+  long used = work ? t : (t - kWork);
+  long span = work ? kWork : kIdle;
   long left = work ? (kWork - t) : (cycle - t);
   int mm = static_cast<int>(left / 60);
   int ss = static_cast<int>(left % 60);
   if (fg) *fg = work ? kTheme.accent : kTheme.text_secondary;
+  if (fill) {
+    int nfill = span > 0 ? static_cast<int>((used * 8 + span / 2) / span) : 0;
+    if (nfill < 0) nfill = 0;
+    if (nfill > 8) nfill = 8;
+    *fill = nfill;
+  }
   std::snprintf(out, n, work ? "🍅 %d:%02d" : "󰒲 %d:%02d", mm, ss);
 }
 
 int Editor::pomo_width() const {
   char buf[32];
   Rgb fg;
-  pomo_label(buf, sizeof(buf), &fg);
-  return display_width(buf, std::strlen(buf)) + 1;
+  pomo_label(buf, sizeof(buf), &fg, nullptr);
+  return display_width(buf, std::strlen(buf)) + 1 + 8;
 }
 
 void Editor::draw_pomo() {
   if (splash_) return;
   char buf[32];
   Rgb fg;
-  pomo_label(buf, sizeof(buf), &fg);
+  int fill = 0;
+  pomo_label(buf, sizeof(buf), &fg, &fill);
   int w = display_width(buf, std::strlen(buf));
-  int x = term_.cols() - kPadH - w;
+  int x = term_.cols() - kPadH - w - 1 - 8;
   if (x < 0) x = 0;
   term_.put_str(0, x, buf, fg, kTheme.bg_dark);
+  int tx = x + w + 1;
+  for (int i = 0; i < 8; ++i) {
+    Rgb c = i < fill ? fg : kTheme.gray_dim;
+    term_.put(0, tx + i, i < fill ? U'━' : U'─', c, kTheme.bg_dark);
+  }
 }
 
 void Editor::draw_tabs() {
@@ -456,7 +725,7 @@ bool Editor::scratch_empty() const {
   return buf_.nlines() == 0 || buf_.line(0).empty();
 }
 
-bool Editor::idle() const { return scratch_empty() && bufs_.empty(); }
+bool Editor::idle() const { return scratch_empty() && bufs_.empty() && !want_scratch_; }
 
 void Editor::sync_splash() { splash_ = idle(); }
 
@@ -548,6 +817,7 @@ bool Editor::close_buf(bool force) {
     row_ = col_ = 0;
     top_ = 0;
     curswant_ = 0;
+    want_scratch_ = false;
   }
   wrap_w_ = -1;
   git_rev_ = static_cast<uint64_t>(-1);
@@ -658,53 +928,6 @@ bool Editor::op_word(char op, bool inner) {
   if (op == 'c') mode_ = Mode::Insert;
   return true;
 }
-
-struct HelpItem {
-  const char* icon;
-  const char* key;
-  const char* desc;
-};
-
-const HelpItem kHelp[] = {
-    {"", "hjkl", "move"},
-    {"󰁨", "gg G", "top / bottom"},
-    {"", "i a o", "insert"},
-    {"󰕌", "u C-r", "undo / redo"},
-    {"󰆴", "x dw dd", "delete"},
-    {"󰆏", "y c p", "yank / change"},
-    {"󰍉", "/ n N", "search"},
-    {"󰆍", "C-c C-v", "clipboard"},
-    {"󰏪", "Tab", "complete"},
-    {"󰆉", "gc", "comment line / sel"},
-    {"󰈞", ":w :q", "write / quit"},
-    {"󰈔", ":n", "new file"},
-    {"", ":google", "2-space indent (override)"},
-    {"", ":linux", "8-col tabs (override)"},
-    {"", "␣ e", "file tree"},
-    {"󰈞", "␣ p", "find files"},
-    {"󰍉", "␣ f", "words in files"},
-    {"󰍉", "␣ l", "words in buffer"},
-    {"󰓻", "␣ g", "go to def"},
-    {"󰁮", "␣ b", "tag back"},
-    {"󰈙", "␣ o", "outline"},
-    {"", "␣ j", "git diff"},
-    {"󰯌", "␣ v", "vsplit"},
-    {"󰯌", "␣ w", "other pane"},
-    {"", "␣ t", "terminal"},
-    {"󰚩", "␣ k", "agent"},
-    {"󰋖", "␣ h", "this help"},
-    {"󰈔", ":ls", "buffers"},
-    {"󰌑", "Enter", "tree: open"},
-    {"󰓩", "t", "tree: tab"},
-    {"󰯌", "s", "tree: split"},
-    {"󰗮", "h", "tree: hex"},
-    {"󰁮", "x", "tree: fold"},
-    {"󰐕", "a", "tree: add"},
-    {"󰏫", "m", "tree: rename"},
-    {"󰆏", "yr", "tree: yank rel"},
-    {"󰆏", "ya", "tree: yank abs"},
-    {nullptr, nullptr, nullptr},
-};
 
 void Editor::open_help() {
   help_top_ = 0;
@@ -847,6 +1070,7 @@ void Editor::new_scratch(bool stash) {
   curswant_ = 0;
   top_ = 0;
   wrap_w_ = -1;
+  want_scratch_ = true;
   splash_ = false;
 }
 
@@ -856,6 +1080,7 @@ int Editor::run() {
     draw();
     if (mode_ == Mode::Agent) agent_.pump();
     int timeout = (mode_ == Mode::Shell || mode_ == Mode::Agent) ? 30 : 80;
+    if (space_pending_ && mode_ == Mode::Normal) timeout = 50;
     int k = term_.read_key(timeout);
     if (k < 0) continue;  // EINTR / transient read
     if (k == 0) continue;
@@ -863,7 +1088,7 @@ int Editor::run() {
       if (k == Term::kKeyMouse) continue;
       // Space is the leader: stay on splash, then e/f/p open the popup.
       if (k == ' ') {
-        space_pending_ = true;
+        arm_space();
         continue;
       }
       if (k == ':' && !space_pending_) {
@@ -948,6 +1173,7 @@ void Editor::draw() {
   for (int y = 0; y < rows; ++y) term_.fill_row(y, 0, cols, kTheme.bg_base);
   if (splash_ && mode_ == Mode::Normal) {
     draw_splash();
+    draw_which_key();
     term_.present();
     return;
   }
@@ -1000,6 +1226,7 @@ void Editor::draw() {
   draw_diff();
   draw_help();
   draw_command_popup();
+  draw_which_key();
   place_cursor();
   term_.present();
 }
@@ -1685,20 +1912,24 @@ void Editor::draw_buffer() {
         bool word = !hi && hl_len_ > 0 && r == hl_row_ && bi >= hl_col_ && bi < hl_col_ + hl_len_;
         Rgb bg = hi ? kTheme.bg_sel : word ? match_bg()
                                            : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
-        Rgb fg = syn_color(buf_.syn_at(r, bi));
+        Syn syn = buf_.syn_at(r, bi);
+        Rgb fg = syn_color(syn);
+        bool bold = syn_bold(syn);
         char32_t draw = cp == '\t' ? U' ' : cp;
         bool ws = cp == ' ' || cp == '\t';
         for (int k = 0; k < rw && cx + k < inner_w; ++k) {
           int col = abs_x + k;
           char32_t ch = k == 0 ? draw : (cp == '\t' || cp == ' ' ? U' ' : 0);
           Rgb cell_fg = fg;
+          bool cell_bold = bold;
           int sw = shiftwidth();
           if (ws && sw > 0 && col < ind && col % sw == 0) {
             ch = U'│';
             cell_fg = (active > 0 && col + sw == active) ? kTheme.text_secondary
                                                          : kTheme.gray_dim;
+            cell_bold = false;
           }
-          term_.put(y, x0 + cx + k, ch, cell_fg, bg);
+          term_.put(y, x0 + cx + k, ch, cell_fg, bg, false, cell_bold);
         }
         cx += rw;
         abs_x += rw;
@@ -1736,7 +1967,7 @@ void Editor::draw_footer() {
   } else if (mode_ == Mode::Tree)
     m = "";
   else if (mode_ == Mode::Shell)
-    m = "";
+    m = "";
   else if (mode_ == Mode::Agent)
     m = "󰚩";
   else if (mode_ == Mode::Diff)
@@ -1763,11 +1994,27 @@ void Editor::draw_footer() {
   }
   const char* dirty = buf_.dirty() ? "" : "";
   Rgb dirty_fg = buf_.dirty() ? kTheme.accent : kTheme.success;
+  bool git_dirty = false;
   char mid[512];
   int line1 = static_cast<int>(row_) + 1;
   int col1 = disp_col(buf_.line(row_), col_) + 1;
   std::snprintf(mid, sizeof(mid), "  %s  %s  %d:%d  %s", name.c_str(), ft, line1, col1, indent);
 
+  std::string git;
+  {
+    std::string br = diff_.branch();
+    if (!br.empty()) {
+      refresh_git();
+      for (char m : git_marks_) {
+        if (m != ' ') {
+          git_dirty = true;
+          break;
+        }
+      }
+      git = std::string("   ") + br;
+      if (git_dirty) git += " ●";
+    }
+  }
   std::string right;
   if (!msg_.empty() && mode_ != Mode::Command && mode_ != Mode::Find) {
     right = " " + msg_ + " ";
@@ -1790,7 +2037,7 @@ void Editor::draw_footer() {
       }
       std::fclose(f);
     }
-    right = std::string(" ") + clk + rss + " ";
+    right = git + "  " + clk + rss + " ";
   }
   int x = kPadH;
   std::string mode_s = std::string(" ") + m + "  ";
@@ -2089,41 +2336,90 @@ void Editor::draw_find_popup() {
 
 void Editor::draw_shell_popup() {
   if (mode_ != Mode::Shell) return;
-  Box b = tree_box(term_.rows(), term_.cols());
+  Box b;
+  int tx, ty, inner_w, inner_h;
+  shell_inner(term_.rows(), term_.cols(), &b, &tx, &ty, &inner_w, &inner_h);
   if (b.w < 8 || b.h < 5) return;
-  const Rgb border = kTheme.accent;
   const Rgb bg = kTheme.bg_dark;
-  draw_box_frame(term_, b, " TERM ", border, bg);
-  constexpr int kTermPad = 2;
-  int inner_w = b.w - 2 - kTermPad;
-  int inner_h = b.h - 2;
-  if (inner_w < 8) inner_w = std::max(1, b.w - 2);
+  const Rgb bar = kTheme.bg_raised;
+  const Rgb border = kTheme.accent;
+  for (int i = 0; i < b.h; ++i) term_.fill_row(b.y + i, b.x, b.w, bg);
   if (shell_.rows() != inner_h || shell_.cols() != inner_w) shell_.resize(inner_h, inner_w);
-  int tx = b.x + 1 + kTermPad;
+
+  draw_shell_rail(term_, b.y, b.x, b.w, border, bar, true);
+  auto rail_put = [&](int* x, const std::string& s, Rgb fg, Rgb chip) {
+    int w = display_width(s, s.size());
+    if (*x + w >= b.x + b.w - 1) return;
+    clip_put(term_, b.y, *x, w, s, fg, chip, false);
+    *x += w;
+  };
+  int px = b.x + 2;
+  rail_put(&px, "  TERM ", kTheme.bg_dark, border);
+  const char* sh = std::getenv("SHELL");
+  if (!sh || !sh[0]) sh = "/bin/sh";
+  const char* slash = std::strrchr(sh, '/');
+  std::string shn = slash ? slash + 1 : sh;
+  const char* sh_icon = "";
+  if (shn == "bash") sh_icon = "";
+  else if (shn == "zsh") sh_icon = "";
+  else if (shn == "fish") sh_icon = "󰈺";
+  else if (shn == "nu" || shn == "nushell") sh_icon = "";
+  rail_put(&px, std::string(" ") + sh_icon + " " + shn + " ", kTheme.text_secondary, bar);
+  if (shell_sel_ay_ >= 0) rail_put(&px, "  ", border, bar);
+
+  int by = b.y + b.h - 1;
+  draw_shell_rail(term_, by, b.x, b.w, border, bar, false);
+  int bx = b.x + 2;
+  auto foot_put = [&](const std::string& s, Rgb fg) {
+    int w = display_width(s, s.size());
+    if (bx + w >= b.x + b.w - 1) return;
+    clip_put(term_, by, bx, w, s, fg, bar, false);
+    bx += w;
+  };
+  foot_put("  copy ", kTheme.text_secondary);
+  foot_put("  paste ", kTheme.text_secondary);
+  foot_put("  exit ", kTheme.gray_dim);
+  if (shell_.scroll() > 0) {
+    const std::string up = "  ";
+    int uw = display_width(up, up.size());
+    int ux = b.x + b.w - 2 - uw;
+    if (ux > bx) clip_put(term_, by, ux, uw, up, border, bar, false);
+  }
+
   for (int y = 0; y < inner_h; ++y) {
     for (int x = 0; x < inner_w; ++x) {
       const Shell::Cell& c = shell_.at(y, x);
-      term_.put(b.y + 1 + y, tx + x, c.ch ? c.ch : U' ', c.fg, c.bg);
+      bool hi = shell_sel_hit(y, x, shell_sel_ay_, shell_sel_ax_, shell_sel_by_, shell_sel_bx_);
+      Rgb cell_bg = hi ? kTheme.bg_sel : c.bg;
+      term_.put(ty + y, tx + x, c.ch ? c.ch : U' ', c.fg, cell_bg);
     }
   }
 }
 
 void Editor::open_shell() {
   space_pending_ = false;
-  Box b = tree_box(term_.rows(), term_.cols());
-  int inner_w = std::max(8, b.w - 4);
-  int inner_h = std::max(4, b.h - 2);
+  Box b;
+  int tx, ty, inner_w, inner_h;
+  shell_inner(term_.rows(), term_.cols(), &b, &tx, &ty, &inner_w, &inner_h);
+  inner_w = std::max(8, inner_w);
+  inner_h = std::max(4, inner_h);
   if (!shell_.start(inner_h, inner_w)) {
     msg_ = "cannot start shell";
     return;
   }
-  term_.mouse_tracking(false);
+  shell_sel_ay_ = -1;
+  shell_drag_ = false;
+  term_.mouse_tracking(true);
+  term_.mouse_any_event(true);
   mode_ = Mode::Shell;
 }
 
 void Editor::close_shell() {
   if (shell_.alive()) shell_.stop();
   if (mode_ == Mode::Shell) {
+    shell_sel_ay_ = -1;
+    shell_drag_ = false;
+    term_.mouse_any_event(false);
     term_.mouse_tracking(true);
     mode_ = Mode::Normal;
     sync_splash();
@@ -2152,44 +2448,6 @@ void Editor::pump_shell() {
   }
 }
 
-std::vector<std::string> Editor::wrap_text(const std::string& s, int width) const {
-  std::vector<std::string> out;
-  if (width < 1) width = 1;
-  std::string cur;
-  auto flush = [&]() {
-    while (!cur.empty() && cur.back() == ' ') cur.pop_back();
-    out.push_back(cur);
-    cur.clear();
-  };
-  for (size_t i = 0; i < s.size();) {
-    if (s[i] == '\n') {
-      flush();
-      ++i;
-      continue;
-    }
-    char32_t cp;
-    size_t n = utf8_decode(s.data() + i, s.size() - i, &cp);
-    if (!n) break;
-    int rw = rune_width(cp);
-    if (rw <= 0) {
-      i += n;
-      continue;
-    }
-    int cw = display_width(cur, cur.size());
-    if (cw + rw > width && !cur.empty()) {
-      flush();
-      if (cp == U' ') {
-        i += n;
-        continue;
-      }
-    }
-    cur.append(s.data() + i, n);
-    i += n;
-  }
-  if (!cur.empty() || out.empty()) flush();
-  return out;
-}
-
 void Editor::draw_agent() {
   if (mode_ != Mode::Agent) return;
   Box reply, prompt;
@@ -2204,31 +2462,9 @@ void Editor::draw_agent() {
   const int reply_h = reply.h - 2;
   int reply_y = reply.y + 1;
   const int tx = reply.x + 2;  // same column as title " respond "
-  const int wrap_w = inner_w > 4 ? inner_w - 4 : (inner_w > 1 ? inner_w - 1 : 1);
+  const int wrap_w = agent_wrap_w(reply.w);
 
-  std::vector<std::string> lines;
-  std::vector<Rgb> cols;
-  for (const auto& t : agent_.turns()) {
-    Rgb c = t.user ? kTheme.text_secondary : kTheme.text_primary;
-    if (t.user) {
-      auto wrapped = wrap_text(t.text, wrap_w > 2 ? wrap_w - 2 : wrap_w);
-      std::string first = wrapped.empty() ? std::string() : wrapped[0];
-      lines.push_back("> " + first);
-      cols.push_back(kTheme.accent);
-      for (size_t i = 1; i < wrapped.size(); ++i) {
-        lines.push_back("  " + wrapped[i]);
-        cols.push_back(c);
-      }
-    } else {
-      auto wrapped = wrap_text(t.text, wrap_w);
-      for (auto& w : wrapped) {
-        lines.push_back("│ " + w);
-        cols.push_back(c);
-      }
-    }
-    lines.emplace_back();
-    cols.push_back(c);
-  }
+  auto lines = vis_agent(agent_.turns(), wrap_w);
   int max_top = static_cast<int>(lines.size()) - reply_h;
   if (max_top < 0) max_top = 0;
   int top = agent_.scroll();
@@ -2238,6 +2474,16 @@ void Editor::draw_agent() {
 
   int a = agent_sel_a_, bb = agent_sel_b_;
   if (a > bb) std::swap(a, bb);
+  int last_text = -1;
+  for (int i = static_cast<int>(lines.size()) - 1; i >= 0; --i) {
+    if (!lines[static_cast<size_t>(i)].s.empty() || lines[static_cast<size_t>(i)].user) {
+      last_text = i;
+      break;
+    }
+  }
+  timespec ts {};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  bool caret_on = ((ts.tv_sec * 1000 + ts.tv_nsec / 1000000) / 400) % 2 == 0;
   for (int i = 0; i < reply_h; ++i) {
     int li = top + i;
     int y = reply_y + i;
@@ -2245,8 +2491,33 @@ void Editor::draw_agent() {
     Rgb row_bg = hi ? kTheme.bg_light : bg;
     if (hi) term_.fill_row(y, reply.x + 1, inner_w, row_bg);
     if (li < 0 || li >= static_cast<int>(lines.size())) continue;
-    clip_put(term_, y, tx, inner_w - 1, lines[static_cast<size_t>(li)],
-             cols[static_cast<size_t>(li)], row_bg, false);
+    const AgentVis& v = lines[static_cast<size_t>(li)];
+    int text_x = tx;
+    int text_w = inner_w - 1;
+    if (!v.user && !v.s.empty()) {
+      term_.put(y, reply.x + 1, U'│', kTheme.gray_dim, row_bg);
+    }
+    if (v.chip) {
+      draw_sel_chip(term_, y, text_x, text_w, v.s, kTheme.accent, row_bg);
+    } else if (v.user) {
+      int ix = text_x + 2;
+      int iw = text_w - 2;
+      if (iw < 1) {
+        ix = text_x;
+        iw = text_w;
+      }
+      clip_put(term_, y, ix, iw, v.s, kTheme.text_secondary, row_bg, false);
+    } else if (!v.tok.empty()) {
+      clip_put_syn(term_, y, text_x, text_w, v.s, v.tok, kTheme.text_primary, row_bg);
+    } else {
+      clip_put(term_, y, text_x, text_w, v.s, kTheme.text_primary, row_bg, false);
+    }
+    if (agent_.busy() && caret_on && li == last_text) {
+      int cw = display_width(v.s, v.s.size());
+      if (v.chip) cw = std::min(display_width(v.s, v.s.size()) + 2, text_w);
+      int cx = text_x + cw;
+      if (cx < reply.x + inner_w) term_.put(y, cx, U'▏', kTheme.accent, row_bg);
+    }
   }
 
   std::string q = std::string(kCmdPrefix) + agent_.draft();
@@ -2313,23 +2584,10 @@ bool Editor::handle_agent_mouse() {
     int a = agent_sel_a_, bb = agent_sel_b_;
     if (a > bb) std::swap(a, bb);
     std::string copied;
-    std::vector<std::string> lines;
-    for (const auto& t : agent_.turns()) {
-      int ww = reply.w - 6;
-      if (ww < 1) ww = 1;
-      auto w = wrap_text(t.text, ww);
-      if (t.user) {
-        std::string first = w.empty() ? std::string() : w[0];
-        lines.push_back("> " + first);
-        for (size_t i = 1; i < w.size(); ++i) lines.push_back("  " + w[i]);
-      } else {
-        for (auto& x : w) lines.push_back("│ " + x);
-      }
-      lines.emplace_back();
-    }
+    auto lines = vis_agent(agent_.turns(), agent_wrap_w(reply.w));
     for (int i = a; i <= bb; ++i) {
       if (i < 0 || i >= static_cast<int>(lines.size())) continue;
-      copied += lines[static_cast<size_t>(i)];
+      copied += lines[static_cast<size_t>(i)].s;
       copied += '\n';
     }
     if (!copied.empty()) term_.copy_clipboard(copied);
@@ -2371,17 +2629,110 @@ bool Editor::handle_agent(int k) {
   return true;
 }
 
+void Editor::copy_shell_sel() {
+  if (shell_sel_ay_ < 0) return;
+  int y0 = shell_sel_ay_, x0 = shell_sel_ax_, y1 = shell_sel_by_, x1 = shell_sel_bx_;
+  shell_sel_norm(&y0, &x0, &y1, &x1);
+  const int cols = shell_.cols();
+  const int rows = shell_.rows();
+  if (y0 < 0) y0 = 0;
+  if (y1 >= rows) y1 = rows - 1;
+  std::string copied;
+  for (int y = y0; y <= y1; ++y) {
+    int xa = (y == y0) ? x0 : 0;
+    int xb = (y == y1) ? x1 : cols - 1;
+    if (xa < 0) xa = 0;
+    if (xb >= cols) xb = cols - 1;
+    std::string line;
+    for (int x = xa; x <= xb; ++x) {
+      char32_t ch = shell_.at(y, x).ch;
+      if (!ch) continue;
+      char enc[4];
+      size_t n = utf8_encode(ch, enc);
+      line.append(enc, n);
+    }
+    while (!line.empty() && line.back() == ' ') line.pop_back();
+    if (y > y0) copied += '\n';
+    copied += line;
+  }
+  if (!copied.empty()) term_.copy_clipboard(copied);
+}
+
+bool Editor::handle_shell_mouse() {
+  Term::Mouse m;
+  if (!term_.last_mouse(&m)) return true;
+  Box b;
+  int tx, ty, inner_w, inner_h;
+  shell_inner(term_.rows(), term_.cols(), &b, &tx, &ty, &inner_w, &inner_h);
+  auto clamp_cell = [&](int* sy, int* sx) {
+    if (*sy < 0) *sy = 0;
+    if (*sy >= inner_h) *sy = inner_h > 0 ? inner_h - 1 : 0;
+    if (*sx < 0) *sx = 0;
+    if (*sx >= inner_w) *sx = inner_w > 0 ? inner_w - 1 : 0;
+  };
+  if (m.button == 64) {
+    shell_.scroll_by(1);
+    shell_sel_ay_ = -1;
+    shell_drag_ = false;
+    return true;
+  }
+  if (m.button == 65) {
+    shell_.scroll_by(-1);
+    shell_sel_ay_ = -1;
+    shell_drag_ = false;
+    return true;
+  }
+  if (m.button != 0 && m.button != 3) return true;
+  bool in_inner = m.x >= tx && m.x < tx + inner_w && m.y >= ty && m.y < ty + inner_h;
+  if (!in_inner && !shell_drag_) {
+    if (m.press && !m.motion) shell_sel_ay_ = -1;
+    return true;
+  }
+  int sy = m.y - ty;
+  int sx = m.x - tx;
+  clamp_cell(&sy, &sx);
+  if (m.press && !m.motion) {
+    shell_sel_ay_ = shell_sel_by_ = sy;
+    shell_sel_ax_ = shell_sel_bx_ = sx;
+    shell_drag_ = true;
+    return true;
+  }
+  if ((m.motion || m.press) && shell_drag_) {
+    shell_sel_by_ = sy;
+    shell_sel_bx_ = sx;
+    return true;
+  }
+  if (!m.press && shell_drag_) {
+    shell_drag_ = false;
+    shell_sel_by_ = sy;
+    shell_sel_bx_ = sx;
+    copy_shell_sel();
+  }
+  return true;
+}
+
 bool Editor::handle_shell(int k) {
   if (!shell_.alive()) {
     close_shell();
     return true;
   }
-  if (k == Term::kKeyMouse) return true;
+  if (k == Term::kKeyMouse) return handle_shell_mouse();
+  if (k == Term::kKeyCtrlC && shell_sel_ay_ >= 0) {
+    copy_shell_sel();
+    return true;
+  }
   if (k == Term::kKeyCtrlV || k == Term::kKeyPaste) {
     const std::string s = k == Term::kKeyPaste ? term_.last_paste() : term_.paste_clipboard();
     if (!s.empty()) shell_.write_bytes(s.data(), s.size());
     pump_shell();
     return true;
+  }
+  if (k == Term::kKeyPgUp || k == Term::kKeyPgDn) {
+    shell_sel_ay_ = -1;
+    shell_drag_ = false;
+  } else if (k != Term::kKeyEsc) {
+    shell_sel_ay_ = -1;
+    shell_drag_ = false;
   }
   shell_.write_key(k);
   pump_shell();
@@ -2394,13 +2745,15 @@ void Editor::place_cursor() {
   int y = text_top() + vis - top_;
   int x = text_x0() + xoff;
   if (mode_ == Mode::Shell) {
-    Box b = tree_box(term_.rows(), term_.cols());
+    Box b;
+    int tx, ty, iw, ih;
+    shell_inner(term_.rows(), term_.cols(), &b, &tx, &ty, &iw, &ih);
     if (shell_.scroll() == 0) {
-      y = b.y + 1 + shell_.cy();
-      x = b.x + 1 + 2 + shell_.cx();
+      y = ty + shell_.cy();
+      x = tx + shell_.cx();
     } else {
-      y = b.y + b.h - 1;
-      x = b.x + 1;
+      y = ty + ih - 1;
+      x = tx;
     }
   } else if (mode_ == Mode::Agent) {
     Box reply, prompt;
@@ -3481,6 +3834,62 @@ bool Editor::handle_buffer_mouse() {
   return true;
 }
 
+void Editor::arm_space() {
+  space_pending_ = true;
+  clock_gettime(CLOCK_MONOTONIC, &space_t0_);
+}
+
+void Editor::draw_which_key() {
+  if (!space_pending_ || mode_ != Mode::Normal) return;
+  timespec now {};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  long ms = (now.tv_sec - space_t0_.tv_sec) * 1000L +
+            (now.tv_nsec - space_t0_.tv_nsec) / 1000000L;
+  if (ms < 300) return;
+  static const HelpItem kSpace[] = {
+      {"", "e", "file tree"},     {"󰈞", "p", "find files"}, {"󰍉", "f", "words in files"},
+      {"󰍉", "l", "words in buffer"}, {"󰓻", "g", "go to def"},  {"󰁮", "b", "tag back"},
+      {"󰈙", "o", "outline"},       {"", "j", "git diff"},   {"󰯌", "v", "vsplit"},
+      {"󰯌", "w", "other pane"},    {"", "t", "terminal"},   {"󰚩", "k", "agent"},
+      {"󰋖", "h", "help"},          {nullptr, nullptr, nullptr},
+  };
+  int n = 0;
+  while (kSpace[n].icon) ++n;
+  const int cols = term_.cols();
+  const int rows = term_.rows();
+  const int inner_w = cols - 2 * kPadH - 2;
+  if (inner_w < 20) return;
+  int col_w = 22;
+  int ncolon = inner_w / (col_w + 1);
+  if (ncolon < 1) ncolon = 1;
+  if (ncolon > 4) ncolon = 4;
+  int nrows = (n + ncolon - 1) / ncolon;
+  Box b;
+  b.h = nrows + 2;
+  b.w = cols - 2 * kPadH;
+  b.x = kPadH;
+  b.y = rows - kPadV - kFooter - b.h;
+  if (b.y < kPadV) b.y = kPadV;
+  const Rgb border = kTheme.accent;
+  const Rgb bg = kTheme.bg_dark;
+  draw_box_frame(term_, b, " SPACE ", border, bg);
+  int fit = (b.w - 4) / ncolon;
+  if (fit < col_w) col_w = fit;
+  if (col_w < 14) col_w = std::max(12, fit);
+  for (int i = 0; i < n; ++i) {
+    int c = i / nrows;
+    int r = i % nrows;
+    int x = b.x + 2 + c * col_w;
+    int y = b.y + 1 + r;
+    const HelpItem& it = kSpace[i];
+    clip_put(term_, y, x, 3, it.icon, kTheme.accent, bg, false);
+    clip_put(term_, y, x + 3, 2, it.key, kTheme.accent, bg, false);
+    int dw = col_w - 6;
+    if (dw < 4) dw = 4;
+    clip_put(term_, y, x + 6, dw, it.desc, kTheme.text_secondary, bg, false);
+  }
+}
+
 bool Editor::handle_normal(int k) {
   if (k == Term::kKeyMouse) return handle_buffer_mouse();
   if (space_pending_) {
@@ -3553,7 +3962,7 @@ bool Editor::handle_normal(int k) {
       return true;
     }
     if (k == ' ') {
-      space_pending_ = true;
+      arm_space();
       return true;
     }
     // Space was a leader, not an insert. Drop the follow-up if it is not E.
@@ -3575,7 +3984,7 @@ bool Editor::handle_normal(int k) {
   }
   msg_.clear();
   if (k == ' ') {
-    space_pending_ = true;
+    arm_space();
     return true;
   }
   if (k == 'v') {
@@ -4756,8 +5165,24 @@ void Editor::draw_diff() {
         rest = text.substr(static_cast<size_t>(skip));
       clip_put(term_, y, tx, inner_w, num, kTheme.gray_dim, row_bg, false);
       int nx = display_width(num, std::strlen(num));
-      if (nx < inner_w)
-        clip_put(term_, y, tx + nx, inner_w - nx, mark + rest, row_fg, row_bg, false);
+      int text_x = tx + nx;
+      int text_w = inner_w - nx;
+      if (text_w > 0)
+        clip_put(term_, y, text_x, text_w, mark + rest, row_fg, row_bg, false);
+      const std::vector<DiffHl>& hls = is_left ? r.left_hl : r.right_hl;
+      if (!hls.empty() && text_w > 1 && !hi) {
+        Rgb wash = mix_rgb(row_bg, kind == DiffRow::Del ? kTheme.error : kTheme.success, 1, 2);
+        Rgb hfg = kTheme.text_primary;
+        int mark_w = display_width(mark, mark.size());
+        for (const DiffHl& h : hls) {
+          if (h.b <= static_cast<size_t>(skip) || h.a >= text.size()) continue;
+          size_t ha = h.a > static_cast<size_t>(skip) ? h.a - static_cast<size_t>(skip) : 0;
+          size_t hb = h.b > static_cast<size_t>(skip) ? h.b - static_cast<size_t>(skip) : 0;
+          if (hb > rest.size()) hb = rest.size();
+          if (ha >= hb) continue;
+          put_byte_hl(term_, y, text_x + mark_w, text_w - mark_w, rest, ha, hb, hfg, wash);
+        }
+      }
     }
   };
 
