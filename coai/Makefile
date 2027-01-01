@@ -2,6 +2,7 @@ CXX ?= g++
 CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Wpedantic
 CPPFLAGS ?= -Isrc/include
 LDFLAGS ?= -rdynamic
+MAKEFLAGS += -j$(shell nproc 2>/dev/null || echo 4)
 
 OUT = out
 SRC = $(wildcard src/*.cc src/agent/*.cc)

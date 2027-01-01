@@ -35,7 +35,9 @@ Rgb syn_color(Syn s) {
   }
 }
 
-bool syn_bold(Syn s) { return s == Syn::Keyword || s == Syn::Alert; }
+bool syn_bold(Syn s) {
+  return s == Syn::Keyword || s == Syn::Alert || s == Syn::Heading;
+}
 
 namespace {
 
@@ -44,6 +46,10 @@ constexpr int kStBlock = 1;
 constexpr int kStFence = 2;
 constexpr int kStIf0 = 3;     // inside #if 0
 constexpr int kStIf0Nest = 4; // nested #if inside #if 0
+constexpr int kStMdYaml = 5;
+constexpr int kStMdIndent = 6;
+constexpr int kStMdBody = 7;
+constexpr int kStMakeDef = 8;
 constexpr size_t kMaxTok = 4096;
 
 bool ident(unsigned char c) { return std::isalnum(c) || c == '_'; }
@@ -138,6 +144,10 @@ const char* const kRsKw[] = {
 const char* const kRsTy[] = {"Box",  "Option", "Result", "Self", "String", "Vec",  "bool", "char",
                        "f32",  "f64",    "i128",   "i16",  "i32",    "i64",  "i8",   "isize",
                        "str",  "u128",   "u16",    "u32",  "u64",    "u8",   "usize", nullptr};
+
+const char* const kMakeKw[] = {
+    "define", "endef", "ifdef", "ifndef", "ifeq", "ifneq", "else", "endif", "include",
+    "sinclude", "override", "export", "unexport", "vpath", "undefine", nullptr};
 
 bool is_code_ft(const std::string& ft) {
   return ft == "c" || ft == "cpp" || ft == "objc" || ft == "objcpp" || ft == "rust";
@@ -474,7 +484,13 @@ size_t md_close(const std::string& line, size_t i, char m, size_t run) {
     if (line[j] == m) {
       size_t k = 0;
       while (j + k < n && line[j + k] == m) ++k;
-      if (k >= run) return j + run;
+      if (k >= run) {
+        if (m == '_' && j + k < n && ident(static_cast<unsigned char>(line[j + k]))) {
+          j += k;
+          continue;
+        }
+        return j + run;
+      }
       j += k;
       continue;
     }
@@ -483,87 +499,27 @@ size_t md_close(const std::string& line, size_t i, char m, size_t run) {
   return 0;
 }
 
-int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
+bool md_rule(const std::string& line, size_t i) {
   const size_t n = line.size();
-  size_t lim = n < kMaxTok ? n : kMaxTok;
-  if (tok) tok->assign(lim, Syn::Text);
-  size_t lead = 0;
-  while (lead < n && std::isspace(static_cast<unsigned char>(line[lead]))) ++lead;
-  if (state == kStFence) {
-    if (md_fence(line, lead)) {
-      paint(tok, 0, lim, Syn::Punct);
-      return kStNorm;
-    }
-    paint(tok, 0, lim, Syn::Code);
-    return kStFence;
-  }
-  size_t i = lead;
-  if (md_fence(line, i)) {
-    paint(tok, i, lim, Syn::Punct);
-    return kStFence;
-  }
-  if (lead < n) {
-    char u = line[lead];
-    if ((u == '=' || u == '-') && lead + 2 <= n) {
-      size_t k = lead;
-      while (k < n && line[k] == u) ++k;
-      while (k < n && std::isspace(static_cast<unsigned char>(line[k]))) ++k;
-      if (k == n) {
-        paint(tok, 0, lim, Syn::Heading);
-        return kStNorm;
-      }
-    }
-  }
-  if (i < n && line[i] == '#') {
-    size_t h = i;
-    while (h < n && line[h] == '#') ++h;
-    if (h - i <= 6 && (h == n || line[h] == ' ' || line[h] == '\t')) {
-      paint(tok, 0, lim, Syn::Heading);
-      return kStNorm;
-    }
-  }
-  if (i < n && (line[i] == '-' || line[i] == '*' || line[i] == '_')) {
-    char hr = line[i];
-    int cnt = 0;
-    size_t k = i;
-    bool only = true;
-    while (k < n) {
-      if (line[k] == hr) ++cnt;
-      else if (line[k] != ' ' && line[k] != '\t') {
-        only = false;
-        break;
-      }
-      ++k;
-    }
-    if (only && cnt >= 3) {
-      paint(tok, 0, lim, Syn::Punct);
-      return kStNorm;
-    }
-  }
-  while (i < n && line[i] == '>') {
-    paint(tok, i, i + 1, Syn::Comment);
-    ++i;
-    if (i < n && line[i] == ' ') ++i;
-  }
-  if (i < n && (line[i] == '-' || line[i] == '*' || line[i] == '+') && i + 1 < n &&
-      (line[i + 1] == ' ' || line[i + 1] == '\t')) {
-    paint(tok, i, i + 1, Syn::Keyword);
-    i += 2;
-    if (i + 2 < n && line[i] == '[' &&
-        (line[i + 1] == ' ' || line[i + 1] == 'x' || line[i + 1] == 'X') && line[i + 2] == ']') {
-      paint(tok, i, i + 3, Syn::Type);
-      i += 3;
-    }
-  } else if (i < n && std::isdigit(static_cast<unsigned char>(line[i]))) {
-    size_t j = i;
-    while (j < n && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
-    if (j < n && (line[j] == '.' || line[j] == ')') && j + 1 < n &&
-        (line[j + 1] == ' ' || line[j + 1] == '\t')) {
-      paint(tok, i, j + 1, Syn::Number);
-      i = j + 2;
-    }
-  }
+  if (i >= n) return false;
+  char hr = line[i];
+  if (hr != '-' && hr != '*' && hr != '_') return false;
+  int cnt = 0;
   while (i < n) {
+    if (line[i] == hr) ++cnt;
+    else if (line[i] != ' ' && line[i] != '\t') return false;
+    ++i;
+  }
+  return cnt >= 3;
+}
+
+void md_inline(const std::string& line, size_t i, size_t n, std::vector<Syn>* tok) {
+  while (i < n) {
+    if (line[i] == '\\' && i + 1 < n) {
+      paint(tok, i, i + 2, Syn::Punct);
+      i += 2;
+      continue;
+    }
     if (line[i] == '`') {
       size_t run = 1;
       while (i + run < n && line[i + run] == '`') ++run;
@@ -593,7 +549,9 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
     if (i + 1 < n && line[i] == '~' && line[i + 1] == '~') {
       size_t end = md_close(line, i, '~', 2);
       if (end) {
-        paint(tok, i, end, Syn::Comment);
+        paint(tok, i, i + 2, Syn::Punct);
+        paint(tok, i + 2, end - 2, Syn::Comment);
+        paint(tok, end - 2, end, Syn::Punct);
         i = end;
         continue;
       }
@@ -602,11 +560,16 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
       char m = line[i];
       size_t run = 1;
       while (i + run < n && line[i + run] == m) ++run;
-      size_t use = run > 2 ? 2 : run;
+      if (m == '_' && i > 0 && ident(static_cast<unsigned char>(line[i - 1]))) {
+        ++i;
+        continue;
+      }
+      size_t use = run > 3 ? 3 : run;
       size_t end = md_close(line, i, m, use);
       if (end) {
+        Syn inner = use >= 3 ? Syn::Keyword : (use == 2 ? Syn::Keyword : Syn::Type);
         paint(tok, i, i + use, Syn::Punct);
-        paint(tok, i + use, end - use, use >= 2 ? Syn::Keyword : Syn::Type);
+        paint(tok, i + use, end - use, inner);
         paint(tok, end - use, end, Syn::Punct);
         i = end;
         continue;
@@ -618,7 +581,7 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
     if (line[i] == '<') {
       size_t gt = line.find('>', i + 1);
       if (gt != std::string::npos && gt - i < 80) {
-        paint(tok, i, gt + 1, Syn::Preproc);
+        paint(tok, i, gt + 1, Syn::String);
         i = gt + 1;
         continue;
       }
@@ -642,15 +605,44 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
       if (line[i] == '!') ++i;
       if (i < n && line[i] == '[') {
         size_t rb = line.find(']', i + 1);
-        if (rb != std::string::npos && rb + 1 < n && line[rb + 1] == '(') {
-          size_t rp = line.find(')', rb + 2);
-          if (rp != std::string::npos) {
-            paint(tok, a, i + 1, Syn::Punct);
-            paint(tok, i + 1, rb, Syn::Ident);
-            paint(tok, rb, rb + 2, Syn::Punct);
-            paint(tok, rb + 2, rp, Syn::String);
-            paint(tok, rp, rp + 1, Syn::Punct);
-            i = rp + 1;
+        if (rb != std::string::npos) {
+          if (rb + 1 < n && line[rb + 1] == '(') {
+            size_t rp = line.find(')', rb + 2);
+            if (rp != std::string::npos) {
+              paint(tok, a, i + 1, Syn::Punct);
+              paint(tok, i + 1, rb, Syn::Ident);
+              paint(tok, rb, rb + 2, Syn::Punct);
+              paint(tok, rb + 2, rp, Syn::String);
+              paint(tok, rp, rp + 1, Syn::Punct);
+              i = rp + 1;
+              continue;
+            }
+          }
+          if (rb + 1 < n && line[rb + 1] == '[') {
+            size_t rb2 = line.find(']', rb + 2);
+            if (rb2 != std::string::npos) {
+              paint(tok, a, i + 1, Syn::Punct);
+              paint(tok, i + 1, rb, Syn::Ident);
+              paint(tok, rb, rb + 2, Syn::Punct);
+              paint(tok, rb + 2, rb2, Syn::Type);
+              paint(tok, rb2, rb2 + 1, Syn::Punct);
+              i = rb2 + 1;
+              continue;
+            }
+          }
+          if (rb + 1 < n && line[rb + 1] == ':') {
+            paint(tok, a, rb + 2, Syn::Type);
+            size_t j = rb + 2;
+            while (j < n && std::isspace(static_cast<unsigned char>(line[j]))) ++j;
+            size_t u = j;
+            while (u < n && !std::isspace(static_cast<unsigned char>(line[u]))) ++u;
+            paint(tok, j, u, Syn::String);
+            i = u;
+            continue;
+          }
+          if (i + 1 < n && line[i + 1] == '^') {
+            paint(tok, a, rb + 1, Syn::Type);
+            i = rb + 1;
             continue;
           }
         }
@@ -660,6 +652,329 @@ int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
     }
     ++i;
   }
+}
+
+int md_line(const std::string& line, int state, std::vector<Syn>* tok) {
+  const size_t n = line.size();
+  size_t lim = n < kMaxTok ? n : kMaxTok;
+  if (tok) tok->assign(lim, Syn::Text);
+  size_t lead = 0;
+  int spaces = 0;
+  while (lead < n) {
+    if (line[lead] == ' ') {
+      ++spaces;
+      ++lead;
+    } else if (line[lead] == '\t') {
+      spaces += 4;
+      ++lead;
+    } else {
+      break;
+    }
+  }
+  if (state == kStMdYaml) {
+    paint(tok, 0, lim, Syn::Preproc);
+    if (lead == 0 && (line == "---" || line == "...")) return kStMdBody;
+    return kStMdYaml;
+  }
+  if (state == kStFence) {
+    if (md_fence(line, lead)) {
+      paint(tok, 0, lim, Syn::Punct);
+      return kStMdBody;
+    }
+    paint(tok, 0, lim, Syn::Code);
+    return kStFence;
+  }
+  if (state == kStMdIndent) {
+    if (n == 0) {
+      paint(tok, 0, lim, Syn::Code);
+      return kStMdIndent;
+    }
+    if (spaces >= 4 || (lead < n && line[0] == '\t')) {
+      paint(tok, 0, lim, Syn::Code);
+      return kStMdIndent;
+    }
+  }
+  if (state == 0 && n == 3 && line == "---") {
+    paint(tok, 0, lim, Syn::Preproc);
+    return kStMdYaml;
+  }
+  size_t i = lead;
+  if (md_fence(line, i)) {
+    paint(tok, i, lim, Syn::Punct);
+    return kStFence;
+  }
+  if (spaces >= 4 && i < n && line[i] != '-' && line[i] != '*' && line[i] != '+' &&
+      line[i] != '>' && line[i] != '#' && !std::isdigit(static_cast<unsigned char>(line[i]))) {
+    paint(tok, 0, lim, Syn::Code);
+    return kStMdIndent;
+  }
+  if (lead < n) {
+    char u = line[lead];
+    if ((u == '=' || u == '-') && lead + 2 <= n) {
+      size_t k = lead;
+      while (k < n && line[k] == u) ++k;
+      while (k < n && std::isspace(static_cast<unsigned char>(line[k]))) ++k;
+      if (k == n) {
+        paint(tok, 0, lim, Syn::Heading);
+        return kStMdBody;
+      }
+    }
+  }
+  if (i < n && line[i] == '#') {
+    size_t h = i;
+    while (h < n && line[h] == '#') ++h;
+    if (h - i <= 6 && (h == n || line[h] == ' ' || line[h] == '\t')) {
+      paint(tok, i, h, Syn::Punct);
+      paint(tok, h, lim, Syn::Heading);
+      md_inline(line, h, n, tok);
+      return kStMdBody;
+    }
+  }
+  if (md_rule(line, i)) {
+    paint(tok, 0, lim, Syn::Preproc);
+    return kStMdBody;
+  }
+  while (i < n && line[i] == '>') {
+    paint(tok, i, i + 1, Syn::Comment);
+    ++i;
+    if (i < n && line[i] == ' ') ++i;
+  }
+  if (i < n && (line[i] == '-' || line[i] == '*' || line[i] == '+') && i + 1 < n &&
+      (line[i + 1] == ' ' || line[i + 1] == '\t')) {
+    paint(tok, i, i + 1, Syn::Keyword);
+    i += 2;
+    if (i + 2 < n && line[i] == '[' &&
+        (line[i + 1] == ' ' || line[i + 1] == 'x' || line[i + 1] == 'X') && line[i + 2] == ']') {
+      paint(tok, i, i + 3, Syn::Type);
+      i += 3;
+    }
+  } else if (i < n && std::isdigit(static_cast<unsigned char>(line[i]))) {
+    size_t j = i;
+    while (j < n && std::isdigit(static_cast<unsigned char>(line[j]))) ++j;
+    if (j < n && (line[j] == '.' || line[j] == ')') && j + 1 < n &&
+        (line[j + 1] == ' ' || line[j + 1] == '\t')) {
+      paint(tok, i, j + 1, Syn::Number);
+      i = j + 2;
+    }
+  }
+  md_inline(line, i, n, tok);
+  return kStMdBody;
+}
+
+void make_ident(const std::string& line, size_t* i, size_t n, std::vector<Syn>* tok) {
+  size_t a = *i;
+  if (a >= n || line[a] != '$') return;
+  if (a + 1 >= n) {
+    paint(tok, a, a + 1, Syn::Ident);
+    *i = a + 1;
+    return;
+  }
+  char o = line[a + 1];
+  if (o == '(' || o == '{') {
+    char c = o == '(' ? ')' : '}';
+    int depth = 1;
+    size_t j = a + 2;
+    size_t fn = j;
+    while (fn < n && (ident(static_cast<unsigned char>(line[fn])) || line[fn] == '-')) ++fn;
+    while (j < n && depth) {
+      if (line[j] == o) ++depth;
+      else if (line[j] == c) --depth;
+      else if (line[j] == '$' && j + 1 < n && (line[j + 1] == '(' || line[j + 1] == '{')) {
+        make_ident(line, &j, n, tok);
+        continue;
+      }
+      ++j;
+    }
+    paint(tok, a, j, Syn::Ident);
+    static const char* const kFn[] = {
+        "abspath",    "addprefix", "addsuffix", "and",        "basename", "call",
+        "dir",        "error",     "eval",      "file",       "filter",   "filter-out",
+        "findstring", "firstword", "flavor",    "foreach",    "if",       "info",
+        "join",       "lastword",  "notdir",    "or",         "origin",   "patsubst",
+        "realpath",   "shell",     "sort",      "strip",      "subst",    "suffix",
+        "value",      "warning",   "wildcard",  "word",       "wordlist", "words",
+        nullptr};
+    if (o == '(' && has(kFn, line.data() + a + 2, fn - (a + 2)))
+      paint(tok, a + 2, fn, Syn::Keyword);
+    *i = j;
+    return;
+  }
+  if (o == '$') {
+    size_t j = a + 2;
+    while (j < n && ident(static_cast<unsigned char>(line[j]))) ++j;
+    paint(tok, a, j, Syn::Ident);
+    *i = j;
+    return;
+  }
+  paint(tok, a, a + 2, Syn::Ident);
+  *i = a + 2;
+}
+
+void make_rest(const std::string& line, size_t i, size_t n, size_t lim, std::vector<Syn>* tok) {
+  while (i < n) {
+    if (line[i] == '#') {
+      paint(tok, i, lim, Syn::Comment);
+      return;
+    }
+    if (line[i] == '$') {
+      make_ident(line, &i, n, tok);
+      continue;
+    }
+    if (line[i] == '"' || line[i] == '\'') {
+      char q = line[i];
+      size_t j = i + 1;
+      while (j < n && line[j] != q) {
+        if (line[j] == '\\' && j + 1 < n) j += 2;
+        else ++j;
+      }
+      if (j < n) ++j;
+      paint(tok, i, j, Syn::String);
+      i = j;
+      continue;
+    }
+    if (line[i] == '@' && i + 1 < n && ident(static_cast<unsigned char>(line[i + 1]))) {
+      size_t j = i + 1;
+      while (j < n && (ident(static_cast<unsigned char>(line[j])) || line[j] == '-')) ++j;
+      if (j < n && line[j] == '@') {
+        paint(tok, i, j + 1, Syn::Preproc);
+        i = j + 1;
+        continue;
+      }
+    }
+    ++i;
+  }
+}
+
+bool make_word_at(const std::string& line, size_t i, const char* w) {
+  size_t n = std::strlen(w);
+  if (i + n > line.size()) return false;
+  if (std::memcmp(line.data() + i, w, n) != 0) return false;
+  if (i + n == line.size()) return true;
+  return !ident(static_cast<unsigned char>(line[i + n]));
+}
+
+int make_line(const std::string& line, int state, std::vector<Syn>* tok) {
+  const size_t n = line.size();
+  size_t lim = n < kMaxTok ? n : kMaxTok;
+  if (tok) tok->assign(lim, Syn::Text);
+  size_t lead = 0;
+  while (lead < n && (line[lead] == ' ' || line[lead] == '\t')) ++lead;
+
+  if (state == kStMakeDef) {
+    make_rest(line, 0, n, lim, tok);
+    if (lead < n && make_word_at(line, lead, "endef")) {
+      size_t j = lead;
+      while (j < n && ident(static_cast<unsigned char>(line[j]))) ++j;
+      paint(tok, lead, j, Syn::Keyword);
+      return kStNorm;
+    }
+    return kStMakeDef;
+  }
+
+  if (n == 0) return kStNorm;
+
+  if (line[0] == '\t') {
+    size_t i = 1;
+    while (i < n && (line[i] == '@' || line[i] == '-' || line[i] == '+')) {
+      paint(tok, i, i + 1, Syn::Punct);
+      ++i;
+    }
+    if (i < n && line[i] == '#') {
+      paint(tok, i, lim, Syn::Comment);
+      return kStNorm;
+    }
+    paint(tok, 0, i ? i : 1, Syn::Number);
+    make_rest(line, i, n, lim, tok);
+    return kStNorm;
+  }
+
+  if (lead < n && line[lead] == '#') {
+    paint(tok, lead, lim, Syn::Comment);
+    return kStNorm;
+  }
+
+  if (lead < n && line[lead] == '!') {
+    paint(tok, 0, lim, Syn::Preproc);
+    return kStNorm;
+  }
+
+  size_t i = lead;
+  bool dash_inc = i + 8 <= n && line.compare(i, 8, "-include") == 0 &&
+                  (i + 8 == n || !ident(static_cast<unsigned char>(line[i + 8])));
+  if (i < n && (ident(static_cast<unsigned char>(line[i])) || dash_inc)) {
+    size_t j = i;
+    if (dash_inc)
+      j = i + 8;
+    else
+      while (j < n && ident(static_cast<unsigned char>(line[j]))) ++j;
+    if (has(kMakeKw, line.data() + i, j - i) || make_word_at(line, i, "sinclude") || dash_inc) {
+      paint(tok, i, j, Syn::Keyword);
+      if (make_word_at(line, i, "define")) {
+        make_rest(line, j, n, lim, tok);
+        return kStMakeDef;
+      }
+      if (make_word_at(line, i, "include") || make_word_at(line, i, "sinclude") || dash_inc) {
+        paint(tok, j, lim, Syn::String);
+        return kStNorm;
+      }
+      make_rest(line, j, n, lim, tok);
+      return kStNorm;
+    }
+  }
+
+  size_t colon = std::string::npos;
+  bool assign = false;
+  {
+    int depth = 0;
+    for (size_t k = 0; k < n; ++k) {
+      if (line[k] == '(' || line[k] == '{') ++depth;
+      else if ((line[k] == ')' || line[k] == '}') && depth) --depth;
+      else if (!depth && line[k] == '#' && (k == 0 || line[k - 1] != '\\')) break;
+      else if (!depth && line[k] == ':') {
+        if (k + 1 < n && line[k + 1] == '=') {
+          assign = true;
+          colon = k;
+          break;
+        }
+        colon = k;
+        break;
+      } else if (!depth && (line[k] == '=' ||
+                            ((line[k] == '+' || line[k] == '?' || line[k] == '!') && k + 1 < n &&
+                             line[k + 1] == '='))) {
+        assign = true;
+        colon = k;
+        break;
+      }
+    }
+  }
+  if (colon != std::string::npos && !assign) {
+    bool spec = lead < n && line[lead] == '.';
+    paint(tok, 0, colon, spec ? Syn::Keyword : Syn::Type);
+    make_rest(line, 0, colon, lim, tok);
+    paint(tok, colon, colon + (colon + 1 < n && line[colon + 1] == ':' ? 2 : 1), Syn::Punct);
+    size_t after = colon + (colon + 1 < n && line[colon + 1] == ':' ? 2 : 1);
+    if (after < n && line[after] == '=') {
+      make_rest(line, after, n, lim, tok);
+      return kStNorm;
+    }
+    make_rest(line, after, n, lim, tok);
+    return kStNorm;
+  }
+  if (colon != std::string::npos && assign) {
+    paint(tok, 0, colon, Syn::Ident);
+    make_rest(line, 0, colon, lim, tok);
+    size_t op = colon;
+    size_t oplen = 1;
+    if (line[colon] == ':' || line[colon] == '+' || line[colon] == '?' || line[colon] == '!')
+      oplen = 2;
+    if (colon + 1 < n && line[colon] == ':' && line[colon + 1] == ':' && colon + 2 < n &&
+        line[colon + 2] == '=')
+      oplen = 3;
+    paint(tok, op, op + oplen, Syn::Punct);
+    make_rest(line, op + oplen, n, lim, tok);
+    return kStNorm;
+  }
+  make_rest(line, 0, n, lim, tok);
   return kStNorm;
 }
 
@@ -674,6 +989,8 @@ int highlight_line(const std::string& ft, const std::string& line, int state,
     st = code_line(line, state, tok, true, false);
   else if (ft == "markdown")
     st = md_line(line, state, tok);
+  else if (ft == "make")
+    st = make_line(line, state, tok);
   else
     st = common_line(line, state, tok);
   paint_todos(line, tok);

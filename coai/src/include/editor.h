@@ -1,6 +1,6 @@
 #pragma once
 
-#include "agent.h"
+#include "agent/agent.h"
 #include "buffer.h"
 #include "diff.h"
 #include "find.h"
@@ -13,13 +13,20 @@
 #include <time.h>
 #include <vector>
 
-class Editor {
+class Editor : public AgentHost {
  public:
   explicit Editor(Term& term, bool splash = true);
 
   bool open(const std::string& path);
   void new_scratch(bool stash = true);
   int run();  // 0 ok, 1 error
+
+  std::string workspace() const override;
+  std::string buf_path() const override;
+  std::string buf_text() const override;
+  std::string project_rules() const override;
+  bool set_buf_text(const std::string& text, std::string* err) override;
+  void file_written(const std::string& path) override;
 
  private:
   enum class Mode {
@@ -57,6 +64,9 @@ class Editor {
   bool handle_agent_mouse();
   void open_agent();
   void send_agent();
+  void agent_scroll(int n);
+  void agent_draft_left();
+  void agent_draft_right();
 
   void open_tree();
   bool idle() const;
@@ -80,6 +90,8 @@ class Editor {
   void snapshot();
   bool undo_last();
   bool redo_last();
+  bool repeat_last();
+  void remember_change(char kind);
   bool complete();
   void apply_complete(size_t i);
   void apply_complete_pick(const std::string& pick, size_t a, size_t n);
@@ -94,6 +106,9 @@ class Editor {
   char git_mark(size_t row) const;
   void begin_tree_input(bool rename);
   bool commit_tree_input();
+  bool confirm_tree_delete();
+  bool do_tree_delete();
+  bool shift_indent(bool left);
   bool open_tree_file(const std::string& path, bool split, bool hex = false);
   void open_find(Finder::Mode mode);
   void open_find_buffer();
@@ -145,6 +160,9 @@ class Editor {
   bool insert_pair(char32_t k);
   bool skip_close(char32_t k);
   bool toggle_comment();
+  bool toggle_case();
+  void sync_from_disk();
+  void refresh_tree();
   enum class AfterSave { Stay, Close, ResumeQuit, Exit, New };
   bool do_command(const std::string& cmd);
   void ask_save_name(AfterSave after);
@@ -172,6 +190,10 @@ class Editor {
   void set_jump_hl(size_t row, size_t col, size_t len);
   bool search_from(size_t row, size_t col, bool fwd, bool wrap);
   bool search_next(bool fwd);
+  bool search_word(bool fwd);
+  bool word_bound_ok(const std::string& ln, size_t at) const;
+  void collect_search_hits(size_t row, const std::string& ln, std::vector<size_t>* hits) const;
+  void show_search_count();
   void stash_buf();
   bool scratch_empty() const;
   bool switch_buf(size_t i);
@@ -193,6 +215,7 @@ class Editor {
   int left_ = 0;  // unused with wrap; kept for popups
   std::string cmd_;
   std::string msg_;
+  std::string disk_note_;
   bool want_quit_ = false;
   int exit_code_ = 0;
   bool space_pending_ = false;
@@ -206,6 +229,7 @@ class Editor {
   int tree_top_ = 0;
   int tree_left_ = 0;
   bool tree_yank_pending_ = false;
+  bool tree_del_pending_ = false;
   bool tree_drag_ = false;
   int tree_drag_x_ = 0;
   int tree_drag_left_ = 0;
@@ -254,6 +278,10 @@ class Editor {
   int agent_sel_a_ = -1;
   int agent_sel_b_ = -1;
   bool agent_drag_ = false;
+  bool agent_prompt_ = true;
+  bool agent_follow_ = true;
+  std::string agent_hint_;
+  std::string agent_queue_;
 
   struct SubstHit {
     std::string path;
@@ -296,6 +324,7 @@ class Editor {
   mutable uint64_t wrap_rev_ = static_cast<uint64_t>(-1);
   std::string search_;
   bool search_fwd_ = true;
+  bool search_word_ = false;
   struct SavedBuf {
     Buffer buf;
     size_t row = 0;
@@ -307,6 +336,19 @@ class Editor {
   int count_ = 0;
   char op_pending_ = 0;
   bool inner_pending_ = false;
+  struct LastChange {
+    char kind = 0;  // x ~ d c y > < g p i  (0 = none)
+    char op = 0;    // d/c/y for word; inner flag
+    bool inner = false;
+    bool sel = false;
+    bool sel_line = false;
+    int count = 1;
+    std::string text;  // insert / paste
+    bool linewise = false;
+  };
+  LastChange last_;
+  std::string insert_rec_;
+  char insert_from_ = 0;
   std::vector<std::string> complete_cands_;
   size_t complete_a_ = 0;
   size_t complete_n_ = 0;
@@ -322,4 +364,5 @@ class Editor {
   std::vector<TabHit> tab_hits_;
   int help_top_ = 0;
   timespec pomo_t0_{};
+  timespec disk_t0_{};
 };

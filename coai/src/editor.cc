@@ -12,9 +12,11 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <dirent.h>
 #include <fcntl.h>
 #include <fstream>
 #include <poll.h>
+#include <sstream>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -88,7 +90,8 @@ bool shell_sel_hit(int y, int x, int y0, int x0, int y1, int x1) {
   return true;
 }
 
-Rgb match_bg() { return kTheme.accent; }
+Rgb match_bg() { return {72, 48, 88}; }
+Rgb match_cur_bg() { return kTheme.accent; }
 
 void clip_put(Term& term, int y, int x, int max_w, const std::string& s, Rgb fg, Rgb bg,
               bool reverse, bool bold = false) {
@@ -136,21 +139,13 @@ Rgb mix_rgb(Rgb a, Rgb b, int aw, int bw) {
   return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b)};
 }
 
-std::vector<std::string> wrap_plain(const std::string& s, int width) {
-  std::vector<std::string> out;
+size_t wrap_end(const std::string& s, size_t start, int width) {
   if (width < 1) width = 1;
-  std::string cur;
-  auto flush = [&]() {
-    while (!cur.empty() && cur.back() == ' ') cur.pop_back();
-    out.push_back(cur);
-    cur.clear();
-  };
-  for (size_t i = 0; i < s.size();) {
-    if (s[i] == '\n') {
-      flush();
-      ++i;
-      continue;
-    }
+  size_t i = start;
+  size_t last_brk = start;
+  int w = 0;
+  while (i < s.size()) {
+    if (s[i] == '\n') break;
     char32_t cp;
     size_t n = utf8_decode(s.data() + i, s.size() - i, &cp);
     if (!n) break;
@@ -159,18 +154,44 @@ std::vector<std::string> wrap_plain(const std::string& s, int width) {
       i += n;
       continue;
     }
-    int cw = display_width(cur, cur.size());
-    if (cw + rw > width && !cur.empty()) {
-      flush();
-      if (cp == U' ') {
-        i += n;
-        continue;
-      }
-    }
-    cur.append(s.data() + i, n);
+    if (w + rw > width && i > start) break;
+    w += rw;
     i += n;
+    if (cp == U' ' || cp == U'\t' || is_cjk(cp) || is_cjk_punct(cp)) last_brk = i;
   }
-  if (!cur.empty() || out.empty()) flush();
+  if (last_brk > start && i < s.size() && s[i] != '\n' && last_brk < i) i = last_brk;
+  if (i == start && i < s.size() && s[i] != '\n') {
+    char32_t cp;
+    size_t n = utf8_decode(s.data() + i, s.size() - i, &cp);
+    if (n) i += n;
+  }
+  return i;
+}
+
+std::vector<std::string> wrap_plain(const std::string& s, int width) {
+  std::vector<std::string> out;
+  if (width < 1) width = 1;
+  if (s.empty()) {
+    out.emplace_back();
+    return out;
+  }
+  size_t i = 0;
+  while (i < s.size()) {
+    if (s[i] == '\n') {
+      out.emplace_back();
+      ++i;
+      continue;
+    }
+    size_t e = wrap_end(s, i, width);
+    if (e == i) break;
+    std::string cur = s.substr(i, e - i);
+    while (!cur.empty() && cur.back() == ' ') cur.pop_back();
+    out.push_back(std::move(cur));
+    i = e;
+    while (i < s.size() && s[i] == ' ') ++i;
+    if (i < s.size() && s[i] == '\n') ++i;
+  }
+  if (out.empty()) out.emplace_back();
   return out;
 }
 
@@ -181,34 +202,27 @@ struct MdSeg {
 
 void wrap_md(const std::string& line, const std::vector<Syn>& tok, int width, std::vector<MdSeg>* out) {
   if (width < 1) width = 1;
-  MdSeg cur;
   auto syn_at = [&](size_t i) { return i < tok.size() ? tok[i] : Syn::Text; };
-  auto flush = [&]() {
-    out->push_back(std::move(cur));
-    cur = {};
-  };
-  for (size_t i = 0; i < line.size();) {
-    char32_t cp;
-    size_t n = utf8_decode(line.data() + i, line.size() - i, &cp);
-    if (!n) break;
-    int rw = rune_width(cp);
-    if (rw <= 0) {
-      i += n;
-      continue;
-    }
-    int cw = display_width(cur.s, cur.s.size());
-    if (cw + rw > width && !cur.s.empty()) {
-      flush();
-      if (cp == U' ') {
-        i += n;
-        continue;
-      }
-    }
-    cur.s.append(line.data() + i, n);
-    for (size_t k = 0; k < n; ++k) cur.tok.push_back(syn_at(i + k));
-    i += n;
+  if (line.empty()) {
+    out->push_back({});
+    return;
   }
-  if (!cur.s.empty() || out->empty()) flush();
+  size_t i = 0;
+  while (i < line.size()) {
+    size_t e = wrap_end(line, i, width);
+    if (e == i) break;
+    MdSeg seg;
+    seg.s = line.substr(i, e - i);
+    for (size_t k = i; k < e; ++k) seg.tok.push_back(syn_at(k));
+    while (!seg.s.empty() && seg.s.back() == ' ') {
+      seg.s.pop_back();
+      if (!seg.tok.empty()) seg.tok.pop_back();
+    }
+    out->push_back(std::move(seg));
+    i = e;
+    while (i < line.size() && line[i] == ' ') ++i;
+  }
+  if (out->empty()) out->push_back({});
 }
 
 void clip_put_syn(Term& term, int y, int x, int max_w, const std::string& s, const std::vector<Syn>& tok,
@@ -238,27 +252,170 @@ void clip_put_syn(Term& term, int y, int x, int max_w, const std::string& s, con
 }
 
 const char kReplyIcon[] = "";
+const char kToolBullet[] = "◆ ";
 
 struct AgentVis {
   std::string s;
+  std::string detail;
+  std::vector<Syn> tok;
   bool user = false;
   bool chip = false;
   bool lead = false;
-  std::vector<Syn> tok;
+  bool tool = false;
+  bool ok = true;
 };
 
-int agent_wrap_w(int reply_w) {
-  int inner = reply_w - 2;
-  return inner > 4 ? inner - 4 : (inner > 1 ? inner - 1 : 1);
+int agent_icon_w() {
+  int iw = display_width(kReplyIcon, std::strlen(kReplyIcon));
+  return iw < 1 ? 1 : iw;
 }
 
-std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w) {
+void agent_layout(int reply_w, int* text_w, int* tool_w) {
+  int inner = reply_w - 2;
+  int tw = inner - 2 - agent_icon_w();
+  int kw = inner - 2;
+  if (tw < 1) tw = 1;
+  if (kw < 1) kw = 1;
+  if (text_w) *text_w = tw;
+  if (tool_w) *tool_w = kw;
+}
+
+std::string tool_base(const std::string& path) {
+  size_t sl = path.rfind('/');
+  return (sl != std::string::npos && sl + 1 < path.size()) ? path.substr(sl + 1) : path;
+}
+
+std::string tool_clip(std::string s, size_t max) {
+  for (char& c : s)
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+  while (!s.empty() && s.back() == ' ') s.pop_back();
+  if (s.size() > max) {
+    s.resize(max);
+    s += "...";
+  }
+  return s;
+}
+
+int tool_nlines(const std::string& s) {
+  if (s.empty() || s == "(empty)" || s.compare(0, 6, "error:") == 0) return 0;
+  int n = 0;
+  for (char c : s)
+    if (c == '\n') ++n;
+  if (s.back() != '\n') ++n;
+  return n;
+}
+
+std::string tool_verb(const std::string& name) {
+  if (name == "read") return "Read";
+  if (name == "write") return "Wrote";
+  if (name == "str_replace") return "Edited";
+  if (name == "list") return "Listed";
+  if (name == "grep") return "Searched";
+  if (name == "shell") return "Ran";
+  if (name == "mkdir") return "Created";
+  if (name == "todo") return "Todo";
+  if (name == "wait") return "Waited";
+  if (name == "buffer") return "Buffer";
+  if (name.empty()) return "Tool";
+  std::string s = name;
+  if (s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
+  return s;
+}
+
+bool tool_foldable(const std::string& name) {
+  return name == "read" || name == "list" || name == "grep";
+}
+
+std::string tool_target(const AgentTurn& t) {
+  if (t.tool == "grep") {
+    std::string p = t.path;
+    if (p.size() >= 2 && p.front() == '"' && p.back() == '"') p = p.substr(1, p.size() - 2);
+    return '"' + tool_clip(p, 28) + '"';
+  }
+  if (t.tool == "shell" || t.tool == "wait") return tool_clip(t.path, 36);
+  return tool_base(t.path);
+}
+
+std::string tool_detail(const AgentTurn& t) {
+  if (!t.ok) {
+    std::string e = t.text;
+    if (e.compare(0, 7, "error: ") == 0) e = e.substr(7);
+    e = tool_clip(e, 28);
+    return e.empty() ? std::string() : "  " + e;
+  }
+  int n = tool_nlines(t.text);
+  if (t.tool == "read") {
+    if (t.text == "(empty)") return "  (empty)";
+    if (n > 0) return n == 1 ? "  (1 line)" : "  (" + std::to_string(n) + " lines)";
+  } else if (t.tool == "grep") {
+    if (t.text.find("no matches") != std::string::npos) return "  (no matches)";
+    if (n > 0) return n == 1 ? "  (1 match)" : "  (" + std::to_string(n) + " matches)";
+  } else if (t.tool == "list") {
+    if (n > 0) return n == 1 ? "  (1 item)" : "  (" + std::to_string(n) + " items)";
+  } else if (t.tool == "write") {
+    size_t lp = t.text.rfind('(');
+    if (lp != std::string::npos && t.text.back() == ')')
+      return "  " + t.text.substr(lp);
+  }
+  return {};
+}
+
+void tool_row(const AgentTurn* a, size_t n, AgentVis* v) {
+  v->tool = true;
+  v->ok = true;
+  for (size_t k = 0; k < n; ++k)
+    if (!a[k].ok) v->ok = false;
+  v->s = kToolBullet;
+  if (n == 1) {
+    v->s += tool_verb(a[0].tool);
+    std::string tgt = tool_target(a[0]);
+    if (!tgt.empty()) {
+      v->s += ' ';
+      v->s += tgt;
+    }
+    v->detail = tool_detail(a[0]);
+    return;
+  }
+  int nread = 0, nlist = 0, ngrep = 0;
+  std::vector<std::string> reads;
+  for (size_t k = 0; k < n; ++k) {
+    if (a[k].tool == "read") {
+      ++nread;
+      if (!a[k].path.empty()) reads.push_back(tool_base(a[k].path));
+    } else if (a[k].tool == "list")
+      ++nlist;
+    else
+      ++ngrep;
+  }
+  bool first = true;
+  auto add = [&](const std::string& x) {
+    if (!first) v->s += ", ";
+    first = false;
+    v->s += x;
+  };
+  if (nread) {
+    if (!nlist && !ngrep && !reads.empty() && nread <= 3) {
+      std::string s = "Read ";
+      for (size_t k = 0; k < reads.size(); ++k) {
+        if (k) s += ", ";
+        s += reads[k];
+      }
+      add(s);
+    } else {
+      add(nread == 1 ? "Read 1 file" : "Read " + std::to_string(nread) + " files");
+    }
+  }
+  if (ngrep) add(ngrep == 1 ? "Searched" : "Searched " + std::to_string(ngrep));
+  if (nlist) add(nlist == 1 ? "Listed" : "Listed " + std::to_string(nlist));
+}
+
+std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int text_w, int tool_w) {
   std::vector<AgentVis> lines;
   int md_state = 0;
-  for (const auto& t : turns) {
-    if (t.user) {
-      int ww = wrap_w > 2 ? wrap_w - 2 : wrap_w;
-      auto wrapped = wrap_plain(t.text, ww);
+  for (size_t ti = 0; ti < turns.size();) {
+    const AgentTurn& t = turns[ti];
+    if (t.kind == AgentTurn::User) {
+      auto wrapped = wrap_plain(t.text, text_w);
       for (size_t i = 0; i < wrapped.size(); ++i) {
         AgentVis v;
         v.s = wrapped[i];
@@ -266,9 +423,35 @@ std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w)
         v.chip = (i == 0);
         lines.push_back(std::move(v));
       }
-    } else {
+      lines.push_back({});
+      ++ti;
+      continue;
+    }
+    if (t.kind == AgentTurn::Tool) {
+      size_t tj = ti + 1;
+      if (tool_foldable(t.tool)) {
+        while (tj < turns.size() && turns[tj].kind == AgentTurn::Tool && tool_foldable(turns[tj].tool))
+          ++tj;
+      }
+      AgentVis row;
+      tool_row(&turns[ti], tj - ti, &row);
+      std::string full = row.s + row.detail;
+      auto wrapped = wrap_plain(full, tool_w);
+      for (size_t i = 0; i < wrapped.size(); ++i) {
+        AgentVis v;
+        v.s = wrapped[i];
+        v.tool = true;
+        v.ok = row.ok;
+        lines.push_back(std::move(v));
+      }
+      ti = tj;
+      continue;
+    }
+    std::string text = t.text;
+    size_t tp = text.find("<tool");
+    if (tp != std::string::npos) text.resize(tp);
+    if (!text.empty()) {
       size_t p = 0;
-      const std::string& text = t.text;
       bool lead = true;
       for (;;) {
         size_t nl = text.find('\n', p);
@@ -277,7 +460,7 @@ std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w)
         std::vector<Syn> tok;
         md_state = highlight_line("markdown", line, md_state, &tok);
         std::vector<MdSeg> segs;
-        wrap_md(line, tok, wrap_w, &segs);
+        wrap_md(line, tok, text_w, &segs);
         for (auto& seg : segs) {
           AgentVis v;
           v.s = std::move(seg.s);
@@ -291,8 +474,9 @@ std::vector<AgentVis> vis_agent(const std::vector<AgentTurn>& turns, int wrap_w)
         if (nl == std::string::npos) break;
         p = nl + 1;
       }
+      lines.push_back({});
     }
-    if (!t.user) lines.push_back({});
+    ++ti;
   }
   return lines;
 }
@@ -396,7 +580,7 @@ void diff_boxes(int rows, int cols, Box* list, Box* commits, Box* left, Box* rig
 }
 
 void agent_boxes(int rows, int cols, Box* reply, Box* prompt) {
-  int w = cols * 2 / 5;
+  int w = cols / 2;
   if (w < 24) w = std::min(24, cols - 2 * kPadH);
   if (w > cols - 16) w = cols / 2;
   int x = cols - kPadH - w;
@@ -551,11 +735,13 @@ void draw_agent_wait(Term& term, int y, int x, Rgb bg) {
   timespec ts {};
   clock_gettime(CLOCK_MONOTONIC, &ts);
   int ms = static_cast<int>(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
-  static const char32_t kSpin[] = {U'○', U'◔', U'◐', U'◕', U'●', U'◕', U'◐', U'◔'};
-  int n = static_cast<int>(sizeof(kSpin) / sizeof(kSpin[0]));
-  term.put(y, x, U' ', kTheme.accent, bg);
-  term.put(y, x + 1, kSpin[(ms / 120) % n], kTheme.accent, bg);
-  term.put(y, x + 2, U' ', kTheme.accent, bg);
+  constexpr int kBar = 6;
+  static const char32_t kShade[] = {U'░', U'▒', U'▓', U'█', U'▓', U'▒'};
+  int n = static_cast<int>(sizeof(kShade) / sizeof(kShade[0]));
+  int phase = (ms / 140) % n;
+  for (int i = 0; i < kBar; ++i) {
+    term.put(y, x + i, kShade[(phase + i) % n], kTheme.accent, bg);
+  }
 }
 
 void draw_run_bar(Term& term, int y) {
@@ -584,9 +770,12 @@ const HelpItem kHelp[] = {
     {"󰁨", "gg G", "top / bottom"},
     {"", "i a o", "insert"},
     {"󰕌", "u C-r", "undo / redo"},
+    {"󰑖", ".", "repeat last change"},
     {"󰆴", "x dw dd", "delete"},
+    {"󰉘", ">> <<", "indent / outdent"},
     {"󰆏", "y c p", "yank / change"},
-    {"󰍉", "/ n N", "search"},
+    {"󰬴", "~", "toggle case"},
+    {"󰍉", "/ n N *", "search / word"},
     {"󰆍", "C-c C-v", "clipboard"},
     {"󰏪", "Tab", "complete"},
     {"󰆉", "gc", "comment line / sel"},
@@ -615,10 +804,37 @@ const HelpItem kHelp[] = {
     {"󰁮", "x", "tree: fold"},
     {"󰐕", "a", "tree: add"},
     {"󰏫", "m", "tree: rename"},
+    {"󰆴", "d", "tree: delete [y/n]"},
     {"󰆏", "yr", "tree: yank rel"},
     {"󰆏", "ya", "tree: yank abs"},
     {nullptr, nullptr, nullptr},
 };
+
+char32_t flip_ascii_case(char32_t cp) {
+  if (cp >= 'a' && cp <= 'z') return cp - ('a' - 'A');
+  if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
+  return cp;
+}
+
+bool rm_tree(const std::string& path) {
+  struct stat st {};
+  if (lstat(path.c_str(), &st) != 0) return false;
+  if (!S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode)) return unlink(path.c_str()) == 0;
+  DIR* d = opendir(path.c_str());
+  if (!d) return false;
+  while (dirent* e = readdir(d)) {
+    if (std::strcmp(e->d_name, ".") == 0 || std::strcmp(e->d_name, "..") == 0) continue;
+    std::string kid = path;
+    if (kid.back() != '/') kid += '/';
+    kid += e->d_name;
+    if (!rm_tree(kid)) {
+      closedir(d);
+      return false;
+    }
+  }
+  closedir(d);
+  return rmdir(path.c_str()) == 0;
+}
 }  // namespace
 
 Editor::Editor(Term& term, bool splash) : term_(term), splash_(splash) {
@@ -945,7 +1161,11 @@ bool Editor::op_word(char op, bool inner) {
   col_ = bc;
   if (op == 'd' || op == 'c') yank_sel(false, true);
   else yank_sel(false, false);
-  if (op == 'c') mode_ = Mode::Insert;
+  if (op == 'c') {
+    insert_rec_.clear();
+    insert_from_ = 'c';
+    mode_ = Mode::Insert;
+  }
   return true;
 }
 
@@ -1096,11 +1316,37 @@ void Editor::new_scratch(bool stash) {
 
 int Editor::run() {
   while (!want_quit_) {
+    timespec now {};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long disk_ms = (now.tv_sec - disk_t0_.tv_sec) * 1000L +
+                   (now.tv_nsec - disk_t0_.tv_nsec) / 1000000L;
+    if (disk_t0_.tv_sec == 0 || disk_ms >= 400) {
+      disk_t0_ = now;
+      if (mode_ != Mode::Insert && mode_ != Mode::Command && mode_ != Mode::Search &&
+          mode_ != Mode::TreeInput && mode_ != Mode::Subst) {
+        sync_from_disk();
+      }
+      if (mode_ == Mode::Tree) refresh_tree();
+    }
     if (mode_ == Mode::Shell) pump_shell();
+    bool was = agent_.busy();
+    agent_.pump();
+    if (was && !agent_.busy() && !agent_queue_.empty()) {
+      agent_.draft() = std::move(agent_queue_);
+      agent_queue_.clear();
+      send_agent();
+    }
     draw();
-    if (mode_ == Mode::Agent) agent_.pump();
-    int timeout = (mode_ == Mode::Shell || mode_ == Mode::Agent) ? 30 : 80;
-    if (space_pending_ && mode_ == Mode::Normal) timeout = 50;
+    int timeout = (mode_ == Mode::Shell || mode_ == Mode::Agent || agent_.busy()) ? 30 : 80;
+    if (space_pending_ && mode_ == Mode::Normal) {
+      timeout = 50;
+      // Cancel the space leader after 300ms if no follow-up key arrives.
+      timespec now {};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      long ms = (now.tv_sec - space_t0_.tv_sec) * 1000L +
+                (now.tv_nsec - space_t0_.tv_nsec) / 1000000L;
+      if (ms >= 300) space_pending_ = false;
+    }
     int k = term_.read_key(timeout);
     if (k < 0) continue;  // EINTR / transient read
     if (k == 0) continue;
@@ -1311,7 +1557,7 @@ int Editor::text_x0() const { return pane_x0() + gutter_width(); }
 int Editor::text_width() const {
   int w = pane_cols() - gutter_width();
   if (!split_ && mode_ == Mode::Agent) {
-    int aw = term_.cols() * 2 / 5;
+    int aw = term_.cols() / 2;
     if (aw < 24) aw = 24;
     w = term_.cols() - text_x0() - aw - kPadH - 1;
   }
@@ -1750,23 +1996,31 @@ bool Editor::skip_close(char32_t k) {
 }
 
 bool Editor::toggle_comment() {
-  if (!is_code_ft(buf_.filetype()) && buf_.filetype() != "make") {
+  const bool hash = buf_.filetype() == "make";
+  if (!is_code_ft(buf_.filetype()) && !hash) {
     msg_ = "no comments";
     return true;
   }
+  const char* mark = hash ? "# " : "// ";
+  const size_t mark_n = hash ? 2 : 3;
+  remember_change('g');
   snapshot();
   size_t a = row_, b = row_;
   if (sel_on_) {
     size_t ac, bc;
     sel_bounds(&a, &ac, &b, &bc);
   }
+  auto is_cmt = [&](const std::string& ln, size_t i) {
+    if (hash) return i < ln.size() && ln[i] == '#';
+    return i + 1 < ln.size() && ln[i] == '/' && ln[i + 1] == '/';
+  };
   bool all_cmt = true;
   for (size_t r = a; r <= b && r < buf_.nlines(); ++r) {
     const std::string& ln = buf_.line(r);
     size_t i = 0;
     while (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
     if (i == ln.size()) continue;
-    if (!(i + 1 < ln.size() && ln[i] == '/' && ln[i + 1] == '/')) {
+    if (!is_cmt(ln, i)) {
       all_cmt = false;
       break;
     }
@@ -1777,34 +2031,135 @@ bool Editor::toggle_comment() {
     while (i < ln.size() && (ln[i] == ' ' || ln[i] == '\t')) ++i;
     if (i == ln.size()) continue;
     if (all_cmt) {
-      if (i + 1 < ln.size() && ln[i] == '/' && ln[i + 1] == '/') {
-        size_t n = 2;
-        if (i + 2 < ln.size() && ln[i + 2] == ' ') n = 3;
+      if (is_cmt(ln, i)) {
+        size_t n = hash ? 1 : 2;
+        if (i + n < ln.size() && ln[i + n] == ' ') ++n;
         ln.erase(i, n);
         buf_.set_line(r, std::move(ln));
       }
     } else {
-      ln.insert(i, "// ");
+      ln.insert(i, mark);
       buf_.set_line(r, std::move(ln));
     }
   }
+  const size_t delta = mark_n;
   if (sel_on_) {
     if (all_cmt) {
-      if (sel_col_ >= 3) sel_col_ -= 3;
-      if (col_ >= 3) col_ -= 3;
+      if (sel_col_ >= delta) sel_col_ -= delta;
+      if (col_ >= delta) col_ -= delta;
     } else {
-      sel_col_ += 3;
-      col_ += 3;
+      sel_col_ += delta;
+      col_ += delta;
     }
   } else {
     if (all_cmt) {
-      if (col_ >= 3) col_ -= 3;
+      if (col_ >= delta) col_ -= delta;
     } else {
-      col_ += 3;
+      col_ += delta;
     }
   }
   set_curswant();
   return true;
+}
+
+bool Editor::toggle_case() {
+  if (buf_.binary()) {
+    msg_ = "binary";
+    return true;
+  }
+  remember_change('~');
+  snapshot();
+  if (sel_on_) {
+    size_t ar, ac, br, bc;
+    sel_bounds(&ar, &ac, &br, &bc);
+    for (size_t r = ar; r <= br && r < buf_.nlines(); ++r) {
+      std::string ln = buf_.line(r);
+      size_t a = r == ar ? ac : 0;
+      size_t b = r == br ? bc : ln.size();
+      if (a > ln.size()) a = ln.size();
+      if (b > ln.size()) b = ln.size();
+      std::string out = ln.substr(0, a);
+      size_t i = a;
+      while (i < b) {
+        char32_t cp;
+        size_t n = utf8_decode(ln.data() + i, ln.size() - i, &cp);
+        if (!n) break;
+        char enc[4];
+        size_t en = utf8_encode(flip_ascii_case(cp), enc);
+        out.append(enc, en);
+        i += n;
+      }
+      out.append(ln, b, std::string::npos);
+      buf_.set_line(r, std::move(out));
+    }
+    row_ = ar;
+    col_ = ac;
+    clear_sel();
+    set_curswant();
+    return true;
+  }
+  int n = repeat();
+  count_ = 0;
+  for (int i = 0; i < n; ++i) {
+    if (row_ >= buf_.nlines()) break;
+    const std::string& ln = buf_.line(row_);
+    if (col_ >= ln.size()) break;
+    char32_t cp;
+    size_t nch = utf8_decode(ln.data() + col_, ln.size() - col_, &cp);
+    if (!nch) break;
+    char32_t f = flip_ascii_case(cp);
+    if (f != cp) {
+      std::string s = ln;
+      s.erase(col_, nch);
+      char enc[4];
+      size_t en = utf8_encode(f, enc);
+      s.insert(col_, enc, en);
+      buf_.set_line(row_, std::move(s));
+      col_ += en;
+    } else {
+      col_ += nch;
+    }
+  }
+  const std::string& ln = buf_.line(row_);
+  if (mode_ == Mode::Normal && col_ > 0 && col_ == ln.size()) col_ = utf8_prev(ln, col_);
+  set_curswant();
+  return true;
+}
+
+void Editor::sync_from_disk() {
+  auto try_load = [](Buffer& b, size_t* row, size_t* col) {
+    if (b.path().empty() || b.dirty() || !b.disk_changed()) return false;
+    std::string p = b.path();
+    bool bin = b.binary();
+    if (!b.load(p, bin)) return false;
+    if (*row >= b.nlines()) *row = b.nlines() ? b.nlines() - 1 : 0;
+    if (*col > b.line(*row).size()) *col = b.line(*row).size();
+    return true;
+  };
+  bool any = try_load(buf_, &row_, &col_);
+  if (split_ && other_live_) any = try_load(other_.buf, &other_.row, &other_.col) || any;
+  for (auto& s : bufs_) any = try_load(s.buf, &s.row, &s.col) || any;
+  if (any) {
+    wrap_w_ = -1;
+    git_rev_ = static_cast<uint64_t>(-1);
+    disk_note_.clear();
+  }
+  if (buf_.dirty() && buf_.disk_changed())
+    disk_note_ = "file changed on disk";
+  else if (!buf_.dirty())
+    disk_note_.clear();
+}
+
+void Editor::refresh_tree() {
+  if (tree_.root().empty()) return;
+  std::string keep;
+  if (!tree_.empty() && tree_sel_ < tree_.size()) keep = tree_.row(tree_sel_).node->path;
+  tree_.refresh();
+  if (!keep.empty()) {
+    int idx = tree_.index_of(keep);
+    if (idx >= 0) tree_sel_ = static_cast<size_t>(idx);
+  }
+  if (tree_sel_ >= tree_.size() && !tree_.empty()) tree_sel_ = tree_.size() - 1;
 }
 
 bool Editor::outdent_backspace() {
@@ -1906,6 +2261,18 @@ void Editor::draw_buffer() {
         term_.put(y, gx, U'▎', bar_fg, gutter_bg);
       }
       const std::string& ln = buf_.line(r);
+      std::vector<size_t> hits;
+      if (!search_.empty()) collect_search_hits(r, ln, &hits);
+      auto in_hit = [&](size_t bi, bool* cur_hit) {
+        *cur_hit = false;
+        for (size_t at : hits) {
+          if (bi >= at && bi < at + search_.size()) {
+            *cur_hit = r == hl_row_ && at == hl_col_;
+            return true;
+          }
+        }
+        return false;
+      };
       int ind = line_indent(ln);
       int abs_x = 0;
       size_t pre = 0;
@@ -1929,9 +2296,11 @@ void Editor::draw_buffer() {
         }
         if (cx + rw > inner_w) break;
         bool hi = sel_covers(r, bi);
-        bool word = !hi && hl_len_ > 0 && r == hl_row_ && bi >= hl_col_ && bi < hl_col_ + hl_len_;
-        Rgb bg = hi ? kTheme.bg_sel : word ? match_bg()
-                                           : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
+        bool cur_hit = false;
+        bool word = !hi && in_hit(bi, &cur_hit);
+        Rgb bg = hi ? kTheme.bg_sel : (word && cur_hit) ? match_cur_bg()
+                                     : word              ? match_bg()
+                                                         : (r == row_ ? kTheme.bg_raised : kTheme.bg_base);
         Syn syn = buf_.syn_at(r, bi);
         Rgb fg = syn_color(syn);
         bool bold = syn_bold(syn);
@@ -2038,6 +2407,8 @@ void Editor::draw_footer() {
   std::string right;
   if (!msg_.empty() && mode_ != Mode::Command && mode_ != Mode::Find) {
     right = " " + msg_ + " ";
+  } else if (!disk_note_.empty() && mode_ != Mode::Command && mode_ != Mode::Find) {
+    right = " " + disk_note_ + " ";
   } else {
     time_t now = time(nullptr);
     struct tm tm {};
@@ -2226,13 +2597,13 @@ void Editor::draw_yank_toast() {
   clock_gettime(CLOCK_MONOTONIC, &now);
   long ms = (now.tv_sec - yank_toast_ts_.tv_sec) * 1000L +
             (now.tv_nsec - yank_toast_ts_.tv_nsec) / 1000000L;
-  if (ms > 800) {
+  if (!tree_del_pending_ && ms > 800) {
     yank_toast_.clear();
     return;
   }
   Box tree = tree_box(term_.rows(), term_.cols());
   if (tree.w < 4) return;
-  std::string line = " PATH: " + yank_toast_;
+  std::string line = tree_del_pending_ ? " DELETE: " + yank_toast_ : " PATH: " + yank_toast_;
   int inner = tree.w - 2;
   if (inner < 1) return;
   if (display_width(line, line.size()) > inner) line.resize(byte_at_width(line, inner));
@@ -2478,71 +2849,66 @@ void Editor::draw_agent() {
   if (reply.w < 10 || reply.h < 3) return;
   const Rgb border = kTheme.accent;
   const Rgb bg = kTheme.bg_dark;
-  draw_box_frame(term_, reply, " RESPOND ", border, bg);
+  const bool waiting = agent_.busy();
+  draw_box_frame(term_, reply, " COAI ", border, bg);
   draw_box_frame(term_, prompt, nullptr, border, bg);
+  if (waiting) draw_agent_wait(term_, reply.y, reply.x + 2 + 6, bg);
+  {
+    char tok[32];
+    std::snprintf(tok, sizeof(tok), " Token: %.2f k ", agent_.tokens() / 1000.0);
+    int tw = display_width(tok, std::strlen(tok));
+    int tx = reply.x + reply.w - 2 - tw;
+    int min_x = reply.x + 2 + 6;
+    if (waiting) min_x += 7;
+    if (tx >= min_x) clip_put(term_, reply.y, tx, tw, tok, kTheme.text_secondary, bg, false);
+  }
   const Rgb ask_fg = syn_color(Syn::Type);
   const Rgb reply_fg = kTheme.text_primary;
 
   const int inner_w = reply.w - 2;
   const int reply_h = reply.h - 2;
   int reply_y = reply.y + 1;
-  const int tx = reply.x + 3;
-  const int wrap_w = agent_wrap_w(reply.w);
+  int text_w = 1, tool_w = 1;
+  agent_layout(reply.w, &text_w, &tool_w);
+  const int text_x0 = reply.x + 2 + agent_icon_w() + 1;
 
-  const bool waiting = agent_.busy();
-  if (waiting) draw_agent_wait(term_, reply.y, reply.x + 2 + 8, bg);
-  auto lines = vis_agent(agent_.turns(), wrap_w);
-  if (waiting) {
-    lines.erase(std::remove_if(lines.begin(), lines.end(),
-                               [](const AgentVis& v) { return !v.user; }),
-                lines.end());
-  }
+  auto lines = vis_agent(agent_.turns(), text_w, tool_w);
   int vis_h = reply_h;
   if (vis_h < 1) vis_h = 1;
   int max_top = static_cast<int>(lines.size()) - vis_h;
   if (max_top < 0) max_top = 0;
+  if (agent_follow_) agent_.set_scroll(max_top);
   int top = agent_.scroll();
-  if (waiting) top = max_top;
   if (top < 0) top = 0;
   if (top > max_top) top = max_top;
+  agent_.set_scroll(top);
 
   int a = agent_sel_a_, bb = agent_sel_b_;
   if (a > bb) std::swap(a, bb);
   for (int i = 0; i < vis_h; ++i) {
     int li = top + i;
     int y = reply_y + i;
-    bool hi = !waiting && a >= 0 && li >= a && li <= bb;
-    Rgb row_bg = hi ? kTheme.bg_light : bg;
+    bool hi = a >= 0 && li >= a && li <= bb;
+    Rgb row_bg = hi ? kTheme.bg_sel : bg;
     if (hi) term_.fill_row(y, reply.x + 1, inner_w, row_bg);
     if (li < 0 || li >= static_cast<int>(lines.size())) continue;
     const AgentVis& v = lines[static_cast<size_t>(li)];
-    int text_x = tx;
-    int text_w = inner_w - 2;
+    int text_x = text_x0;
+    if (v.tool) {
+      Rgb tfg = v.ok ? kTheme.text_secondary : kTheme.error;
+      int tx0 = reply.x + 2;
+      clip_put(term_, y, tx0, tool_w, v.s, tfg, row_bg, false);
+      continue;
+    }
     if (!v.user) {
       int ix = reply.x + 2;
-      int iw = display_width(kReplyIcon, std::strlen(kReplyIcon));
-      if (iw < 1) iw = 1;
-      if (v.lead) {
-        clip_put(term_, y, ix, iw, kReplyIcon, reply_fg, row_bg, false);
-        text_x = ix + iw + 1;
-        text_w = reply.x + 1 + inner_w - text_x;
-        if (text_w < 1) text_w = 1;
-      } else if (!v.s.empty()) {
-        text_x = ix + iw + 1;
-        text_w = reply.x + 1 + inner_w - text_x;
-        if (text_w < 1) text_w = 1;
-      }
+      int iw = agent_icon_w();
+      if (v.lead) clip_put(term_, y, ix, iw, kReplyIcon, reply_fg, row_bg, false);
     }
     if (v.chip) {
       draw_sel_chip(term_, y, text_x, text_w, v.s, ask_fg, row_bg);
     } else if (v.user) {
-      int ix = text_x + 2;
-      int iw = text_w - 2;
-      if (iw < 1) {
-        ix = text_x;
-        iw = text_w;
-      }
-      clip_put(term_, y, ix, iw, v.s, ask_fg, row_bg, false);
+      clip_put(term_, y, text_x, text_w, v.s, ask_fg, row_bg, false);
     } else if (!v.tok.empty()) {
       clip_put_syn(term_, y, text_x, text_w, v.s, v.tok, reply_fg, row_bg);
     } else {
@@ -2551,7 +2917,7 @@ void Editor::draw_agent() {
   }
 
   std::string q = std::string(kCmdPrefix) + agent_.draft();
-  if (!agent_.busy() && !agent_.error().empty() && agent_.draft().empty())
+  if (!waiting && !agent_.error().empty() && agent_.draft().empty())
     q = std::string(kCmdPrefix) + agent_.error();
   clip_put(term_, prompt.y + 1, prompt.x + 1, prompt.w - 2, q, ask_fg, bg, false);
 }
@@ -2559,7 +2925,112 @@ void Editor::draw_agent() {
 void Editor::open_agent() {
   space_pending_ = false;
   agent_sel_a_ = agent_sel_b_ = -1;
+  agent_prompt_ = true;
+  agent_follow_ = true;
+  agent_hint_.clear();
+  agent_.set_draft_col(agent_.draft().size());
   mode_ = Mode::Agent;
+}
+
+void Editor::agent_scroll(int n) {
+  agent_follow_ = false;
+  agent_.scroll_by(n, 8);
+}
+
+void Editor::agent_draft_left() {
+  std::string& d = agent_.draft();
+  size_t c = agent_.draft_col();
+  if (c > d.size()) c = d.size();
+  if (c == 0) return;
+  agent_.set_draft_col(utf8_prev(d, c));
+}
+
+void Editor::agent_draft_right() {
+  std::string& d = agent_.draft();
+  size_t c = agent_.draft_col();
+  if (c >= d.size()) {
+    agent_.set_draft_col(d.size());
+    return;
+  }
+  agent_.set_draft_col(utf8_next(d, c));
+}
+
+std::string Editor::workspace() const {
+  char cwd[4096];
+  return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string(".");
+}
+
+std::string Editor::buf_path() const { return buf_.path(); }
+
+std::string Editor::project_rules() const {
+  const char* names[] = {"AGENTS.md", "Agents.md", "CLAUDE.md", nullptr};
+  std::string root = workspace();
+  for (int i = 0; names[i]; ++i) {
+    std::string p = root + "/" + names[i];
+    std::ifstream in(p);
+    if (!in) continue;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    std::string t = ss.str();
+    if (t.size() > 3000) t.resize(3000);
+    return t;
+  }
+  return {};
+}
+
+std::string Editor::buf_text() const {
+  std::string o;
+  for (size_t i = 0; i < buf_.nlines(); ++i) {
+    if (i) o += '\n';
+    o += buf_.line(i);
+  }
+  return o;
+}
+
+bool Editor::set_buf_text(const std::string& text, std::string* err) {
+  (void)err;
+  snapshot();
+  std::vector<std::string> lines;
+  size_t i = 0;
+  if (text.empty()) {
+    lines.emplace_back();
+  } else {
+    while (i <= text.size()) {
+      size_t nl = text.find('\n', i);
+      if (nl == std::string::npos) {
+        std::string ln = text.substr(i);
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        lines.push_back(std::move(ln));
+        break;
+      }
+      std::string ln = text.substr(i, nl - i);
+      if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+      lines.push_back(std::move(ln));
+      i = nl + 1;
+      if (i == text.size()) {
+        lines.emplace_back();
+        break;
+      }
+    }
+  }
+  buf_.replace_all(std::move(lines), true);
+  clamp_cursor();
+  wrap_w_ = -1;
+  return true;
+}
+
+void Editor::file_written(const std::string& path) {
+  if (buf_.path().empty()) return;
+  std::string bp = buf_.path();
+  if (bp[0] != '/') {
+    char cwd[4096];
+    if (getcwd(cwd, sizeof(cwd))) bp = std::string(cwd) + "/" + buf_.path();
+  }
+  if (path != bp) return;
+  snapshot();
+  buf_.load(buf_.path());
+  clamp_cursor();
+  wrap_w_ = -1;
 }
 
 void Editor::send_agent() {
@@ -2567,6 +3038,9 @@ void Editor::send_agent() {
   std::string q = agent_.draft();
   if (q.empty()) return;
   agent_.draft().clear();
+  agent_hint_.clear();
+  agent_follow_ = true;
+  agent_prompt_ = true;
   std::string ctx;
   if (!buf_.path().empty()) ctx += "file: " + buf_.path() + "\n";
   int from = static_cast<int>(row_) > 40 ? static_cast<int>(row_) - 40 : 0;
@@ -2575,9 +3049,9 @@ void Editor::send_agent() {
   for (int i = from; i < to; ++i) {
     ctx += buf_.line(static_cast<size_t>(i));
     ctx += '\n';
-    if (ctx.size() > 8000) break;
+    if (ctx.size() > 1500) break;
   }
-  agent_.send(q, ctx);
+  agent_.send(q, ctx, this);
 }
 
 bool Editor::handle_agent_mouse() {
@@ -2589,12 +3063,23 @@ bool Editor::handle_agent_mouse() {
   int reply_y = reply.y + 1;
   bool in = m.x > reply.x && m.x < reply.x + reply.w - 1 && m.y >= reply_y && m.y < reply_y + reply_h;
   if (m.button == 64) {
+    agent_follow_ = false;
     agent_.scroll_by(-1, reply_h);
     return true;
   }
   if (m.button == 65) {
+    agent_follow_ = false;
     agent_.scroll_by(1, reply_h);
     return true;
+  }
+  if (m.press && !m.motion && m.button == 0) {
+    bool in_prompt = m.y >= prompt.y && m.y < prompt.y + prompt.h && m.x >= prompt.x &&
+                     m.x < prompt.x + prompt.w;
+    if (in_prompt) {
+      agent_prompt_ = true;
+      return true;
+    }
+    if (in) agent_prompt_ = false;
   }
   if (m.button != 0) return true;
   if (!in && !agent_drag_) return true;
@@ -2613,10 +3098,13 @@ bool Editor::handle_agent_mouse() {
     int a = agent_sel_a_, bb = agent_sel_b_;
     if (a > bb) std::swap(a, bb);
     std::string copied;
-    auto lines = vis_agent(agent_.turns(), agent_wrap_w(reply.w));
+    int text_w = 1, tool_w = 1;
+    agent_layout(reply.w, &text_w, &tool_w);
+    auto lines = vis_agent(agent_.turns(), text_w, tool_w);
     for (int i = a; i <= bb; ++i) {
       if (i < 0 || i >= static_cast<int>(lines.size())) continue;
       copied += lines[static_cast<size_t>(i)].s;
+      copied += lines[static_cast<size_t>(i)].detail;
       copied += '\n';
     }
     if (!copied.empty()) term_.copy_clipboard(copied);
@@ -2627,33 +3115,121 @@ bool Editor::handle_agent_mouse() {
 bool Editor::handle_agent(int k) {
   if (k == Term::kKeyMouse) return handle_agent_mouse();
   if (k == Term::kKeyEsc) {
-    if (agent_.busy()) agent_.abort();
     mode_ = Mode::Normal;
+    agent_hint_.clear();
     sync_splash();
     return true;
   }
-  if (k == Term::kKeyPgUp) {
-    agent_.scroll_by(-8, 8);
+  if (k == Term::kKeyCtrlC) {
+    if (!agent_.draft().empty()) {
+      agent_.draft().clear();
+      agent_.set_draft_col(0);
+      return true;
+    }
+    if (agent_.busy()) {
+      agent_.abort();
+      agent_queue_.clear();
+      agent_hint_ = "cancelled";
+    }
     return true;
   }
-  if (k == Term::kKeyPgDn) {
-    agent_.scroll_by(8, 8);
+  if (k == Term::kKeyTab) {
+    agent_prompt_ = !agent_prompt_;
     return true;
   }
-  if (agent_.busy()) return true;
+  if (k == Term::kKeyPgUp || (!agent_prompt_ && (k == Term::kKeyUp || k == 'k'))) {
+    agent_scroll(-8);
+    return true;
+  }
+  if (k == Term::kKeyPgDn || (!agent_prompt_ && (k == Term::kKeyDown || k == 'j'))) {
+    agent_scroll(8);
+    return true;
+  }
+  if (!agent_prompt_ && k == 'G') {
+    agent_follow_ = true;
+    agent_.set_scroll(100000);
+    return true;
+  }
+  if (!agent_prompt_ && k == 'g') {
+    agent_follow_ = false;
+    agent_.set_scroll(0);
+    return true;
+  }
+  if (k == Term::kKeyLeft) {
+    if (agent_prompt_) agent_draft_left();
+    return true;
+  }
+  if (k == Term::kKeyRight) {
+    if (agent_prompt_) agent_draft_right();
+    return true;
+  }
+  if (k == Term::kKeyHome) {
+    if (agent_prompt_) agent_.set_draft_col(0);
+    return true;
+  }
+  if (k == Term::kKeyEnd) {
+    if (agent_prompt_) agent_.set_draft_col(agent_.draft().size());
+    return true;
+  }
+  if (k == Term::kKeyCtrlV || k == Term::kKeyPaste) {
+    if (!agent_prompt_) return true;
+    std::string p = k == Term::kKeyPaste ? term_.last_paste() : term_.paste_clipboard();
+    std::string& d = agent_.draft();
+    size_t c = agent_.draft_col();
+    if (c > d.size()) c = d.size();
+    d.insert(c, p);
+    agent_.set_draft_col(c + p.size());
+    return true;
+  }
   if (k == Term::kKeyEnter) {
+    if (!agent_prompt_) {
+      agent_prompt_ = true;
+      return true;
+    }
+    if (agent_.busy()) {
+      if (!agent_.draft().empty()) {
+        agent_queue_ = agent_.draft();
+        agent_.draft().clear();
+        agent_.set_draft_col(0);
+      }
+      return true;
+    }
     send_agent();
     return true;
   }
+  if (!agent_prompt_) return true;
   if (k == Term::kKeyBackspace) {
     std::string& d = agent_.draft();
-    if (!d.empty()) d.resize(utf8_prev(d, d.size()));
+    size_t c = agent_.draft_col();
+    if (c > d.size()) c = d.size();
+    if (c == 0) return true;
+    size_t p = utf8_prev(d, c);
+    d.erase(p, c - p);
+    agent_.set_draft_col(p);
+    return true;
+  }
+  if (k == Term::kKeyDel) {
+    std::string& d = agent_.draft();
+    size_t c = agent_.draft_col();
+    if (c >= d.size()) return true;
+    size_t n = utf8_next(d, c);
+    d.erase(c, n - c);
+    return true;
+  }
+  if (k == Term::kKeyCtrlU) {
+    agent_.draft().clear();
+    agent_.set_draft_col(0);
     return true;
   }
   if (k >= 32 && k < 0x1000) {
     char enc[4];
     size_t n = utf8_encode(static_cast<char32_t>(k), enc);
-    agent_.draft().append(enc, n);
+    std::string& d = agent_.draft();
+    size_t c = agent_.draft_col();
+    if (c > d.size()) c = d.size();
+    d.insert(c, enc, n);
+    agent_.set_draft_col(c + n);
+    agent_hint_.clear();
   }
   return true;
 }
@@ -2787,9 +3363,15 @@ void Editor::place_cursor() {
   } else if (mode_ == Mode::Agent) {
     Box reply, prompt;
     agent_boxes(term_.rows(), term_.cols(), &reply, &prompt);
+    if (!agent_prompt_) {
+      term_.hide_cursor();
+      return;
+    }
     y = prompt.y + 1;
-    int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) +
-             display_width(agent_.draft(), agent_.draft().size());
+    const std::string& d = agent_.draft();
+    size_t col = agent_.draft_col();
+    if (col > d.size()) col = d.size();
+    int dw = display_width(kCmdPrefix, sizeof(kCmdPrefix) - 1) + display_width(d, col);
     int inner = prompt.w - 2;
     if (dw >= inner) dw = inner > 0 ? inner - 1 : 0;
     x = prompt.x + 1 + dw;
@@ -2880,6 +3462,32 @@ void Editor::set_jump_hl(size_t row, size_t col, size_t len) {
   hl_len_ = len;
 }
 
+bool Editor::word_bound_ok(const std::string& ln, size_t at) const {
+  if (!search_word_) return true;
+  if (at > 0) {
+    unsigned char p = static_cast<unsigned char>(ln[at - 1]);
+    if (std::isalnum(p) || p == '_' || p == '$') return false;
+  }
+  size_t e = at + search_.size();
+  if (e < ln.size()) {
+    unsigned char n = static_cast<unsigned char>(ln[e]);
+    if (std::isalnum(n) || n == '_' || n == '$') return false;
+  }
+  return true;
+}
+
+void Editor::collect_search_hits(size_t /*row*/, const std::string& ln, std::vector<size_t>* hits) const {
+  hits->clear();
+  if (search_.empty() || ln.size() < search_.size()) return;
+  size_t at = 0;
+  while (at < ln.size()) {
+    at = ln.find(search_, at);
+    if (at == std::string::npos) break;
+    if (word_bound_ok(ln, at)) hits->push_back(at);
+    ++at;
+  }
+}
+
 bool Editor::search_from(size_t row, size_t col, bool fwd, bool wrap) {
   if (search_.empty() || buf_.nlines() == 0) return false;
   auto hit = [&](size_t r, size_t at) {
@@ -2893,15 +3501,26 @@ bool Editor::search_from(size_t row, size_t col, bool fwd, bool wrap) {
   const size_t n = buf_.nlines();
   if (fwd) {
     for (size_t r = row; r < n; ++r) {
+      const std::string& ln = buf_.line(r);
       size_t from = r == row ? col : 0;
-      size_t at = buf_.line(r).find(search_, from);
-      if (at != std::string::npos) return hit(r, at);
+      size_t at = from;
+      while (at < ln.size()) {
+        at = ln.find(search_, at);
+        if (at == std::string::npos) break;
+        if (word_bound_ok(ln, at)) return hit(r, at);
+        ++at;
+      }
     }
     if (!wrap) return false;
     for (size_t r = 0; r <= row && r < n; ++r) {
-      size_t at = buf_.line(r).find(search_);
-      if (at == std::string::npos) continue;
-      if (r < row || at < col) return hit(r, at);
+      const std::string& ln = buf_.line(r);
+      size_t at = 0;
+      while (at < ln.size()) {
+        at = ln.find(search_, at);
+        if (at == std::string::npos) break;
+        if (word_bound_ok(ln, at) && (r < row || at < col)) return hit(r, at);
+        ++at;
+      }
     }
     return false;
   }
@@ -2910,18 +3529,80 @@ bool Editor::search_from(size_t row, size_t col, bool fwd, bool wrap) {
     const std::string& ln = buf_.line(ri);
     size_t last = ri == row ? col : ln.size();
     if (last < search_.size()) continue;
-    size_t at = ln.rfind(search_, last - search_.size());
-    if (at != std::string::npos && at + search_.size() <= last) return hit(ri, at);
+    size_t at = last - search_.size();
+    for (;;) {
+      size_t found = ln.rfind(search_, at);
+      if (found == std::string::npos) break;
+      if (found + search_.size() <= last && word_bound_ok(ln, found)) return hit(ri, found);
+      if (found == 0) break;
+      at = found - 1;
+    }
   }
   if (!wrap) return false;
   for (size_t r = n; r > row; --r) {
     size_t ri = r - 1;
     const std::string& ln = buf_.line(ri);
     if (ln.size() < search_.size()) continue;
-    size_t at = ln.rfind(search_);
-    if (at != std::string::npos) return hit(ri, at);
+    size_t at = ln.size() - search_.size();
+    for (;;) {
+      size_t found = ln.rfind(search_, at);
+      if (found == std::string::npos) break;
+      if (word_bound_ok(ln, found)) return hit(ri, found);
+      if (found == 0) break;
+      at = found - 1;
+    }
   }
   return false;
+}
+
+bool Editor::search_word(bool fwd) {
+  std::string w = ident_at_cursor();
+  if (w.empty()) {
+    msg_ = "no identifier";
+    return true;
+  }
+  search_ = std::move(w);
+  search_word_ = true;
+  search_fwd_ = fwd;
+  size_t r = row_, c = col_;
+  const std::string& ln = buf_.line(r);
+  size_t a = c;
+  if (a > ln.size()) a = ln.size();
+  auto is_id = [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '$'; };
+  if (a == ln.size() || !is_id(static_cast<unsigned char>(ln[a]))) {
+    if (a == 0) {
+      msg_ = search_;
+      return true;
+    }
+    --a;
+  }
+  while (a > 0 && is_id(static_cast<unsigned char>(ln[a - 1]))) --a;
+  row_ = r;
+  col_ = a;
+  set_jump_hl(r, a, search_.size());
+  set_curswant();
+  show_search_count();
+  return true;
+}
+
+void Editor::show_search_count() {
+  if (search_.empty()) return;
+  int total = 0, idx = 0;
+  for (size_t i = 0; i < buf_.nlines(); ++i) {
+    std::vector<size_t> hits;
+    collect_search_hits(i, buf_.line(i), &hits);
+    for (size_t at : hits) {
+      ++total;
+      if (i < row_ || (i == row_ && at <= col_)) idx = total;
+    }
+  }
+  if (total == 0) {
+    msg_ = search_;
+    return;
+  }
+  char buf[80];
+  std::snprintf(buf, sizeof(buf), "%s  %d/%d", search_.c_str(), idx, total);
+  msg_ = buf;
 }
 
 bool Editor::search_next(bool fwd) {
@@ -2943,7 +3624,11 @@ bool Editor::search_next(bool fwd) {
     --r;
     c = buf_.line(r).size();
   }
-  if (!search_from(r, c, fwd, true)) msg_ = "no match";
+  if (!search_from(r, c, fwd, true)) {
+    msg_ = "no match";
+    return true;
+  }
+  show_search_count();
   return true;
 }
 
@@ -3121,6 +3806,7 @@ void Editor::open_tree() {
     if (idx >= 0) tree_sel_ = static_cast<size_t>(idx);
   }
   tree_yank_pending_ = false;
+  tree_del_pending_ = false;
   tree_drag_ = false;
   yank_toast_.clear();
   mode_ = Mode::Tree;
@@ -3276,9 +3962,17 @@ bool Editor::handle_tree(int k) {
   msg_.clear();
   if (k == Term::kKeyEsc) {
     tree_yank_pending_ = false;
+    tree_del_pending_ = false;
     yank_toast_.clear();
     mode_ = Mode::Normal;
     sync_splash();
+    return true;
+  }
+  if (tree_del_pending_) {
+    tree_del_pending_ = false;
+    yank_toast_.clear();
+    if (k == 'y' || k == 'Y') return do_tree_delete();
+    msg_ = "delete aborted";
     return true;
   }
   if (tree_yank_pending_) {
@@ -3293,6 +3987,7 @@ bool Editor::handle_tree(int k) {
     tree_yank_pending_ = true;
     return true;
   }
+  if (k == 'd') return confirm_tree_delete();
   if (k == 'q') {
     mode_ = Mode::Normal;
     sync_splash();
@@ -3441,6 +4136,59 @@ bool Editor::commit_tree_input() {
   return true;
 }
 
+bool Editor::confirm_tree_delete() {
+  if (tree_.empty() || tree_sel_ >= tree_.size()) {
+    msg_ = "nothing to delete";
+    return true;
+  }
+  const TreeNode* n = tree_.row(tree_sel_).node;
+  if (n->path == tree_.root()) {
+    msg_ = "cannot delete root";
+    return true;
+  }
+  tree_del_pending_ = true;
+  yank_toast_ = n->is_dir ? (n->name + "/ [y/n]") : (n->name + " [y/n]");
+  clock_gettime(CLOCK_MONOTONIC, &yank_toast_ts_);
+  msg_ = n->is_dir ? "delete dir? y/n" : "delete? y/n";
+  return true;
+}
+
+bool Editor::do_tree_delete() {
+  if (tree_.empty() || tree_sel_ >= tree_.size()) return true;
+  const TreeNode* n = tree_.row(tree_sel_).node;
+  std::string path = n->path;
+  auto slash = path.find_last_of('/');
+  std::string parent = slash == std::string::npos ? tree_.root() : path.substr(0, slash);
+  if (parent.empty()) parent = "/";
+  if (!rm_tree(path)) {
+    msg_ = "delete failed";
+    return true;
+  }
+  auto under = [&](const std::string& p) {
+    if (p.empty()) return false;
+    if (p == path) return true;
+    return p.size() > path.size() && p.compare(0, path.size(), path) == 0 && p[path.size()] == '/';
+  };
+  if (split_ && other_live_ && under(other_.buf.path())) {
+    split_ = false;
+    other_live_ = false;
+    pane_ = 0;
+  }
+  for (size_t i = 0; i < bufs_.size();) {
+    if (under(bufs_[i].buf.path()))
+      bufs_.erase(bufs_.begin() + static_cast<std::ptrdiff_t>(i));
+    else
+      ++i;
+  }
+  if (under(buf_.path())) close_buf(true);
+  tree_.reload_dir(parent);
+  int idx = tree_.index_of(parent);
+  if (idx >= 0) tree_sel_ = static_cast<size_t>(idx);
+  if (tree_sel_ >= tree_.size() && !tree_.empty()) tree_sel_ = tree_.size() - 1;
+  msg_ = "deleted";
+  return true;
+}
+
 bool Editor::handle_tree_input(int k) {
   if (k == Term::kKeyMouse) return true;
   if (k == Term::kKeyEsc) {
@@ -3569,6 +4317,111 @@ void Editor::snapshot() {
   redo_.clear();
 }
 
+void Editor::remember_change(char kind) {
+  last_.kind = kind;
+  last_.op = op_pending_;
+  last_.inner = inner_pending_;
+  last_.sel = sel_on_;
+  last_.sel_line = sel_line_;
+  last_.count = repeat();
+  last_.text.clear();
+  last_.linewise = false;
+}
+
+bool Editor::repeat_last() {
+  if (!last_.kind) {
+    msg_ = "no change to repeat";
+    return true;
+  }
+  int n = count_ > 0 ? count_ : last_.count;
+  count_ = n;
+  char kind = last_.kind;
+  if (kind == 'x') {
+    snapshot();
+    for (int i = 0; i < n; ++i) buf_.erase(row_, col_);
+    last_.count = n;
+    count_ = 0;
+    set_curswant();
+    return true;
+  }
+  if (kind == '~') {
+    count_ = n;
+    return toggle_case();
+  }
+  if (kind == 'g') return toggle_comment();
+  if (kind == '>' || kind == '<') {
+    count_ = n;
+    op_pending_ = kind;
+    return shift_indent(kind == '<');
+  }
+  if (kind == 'd' || kind == 'c') {
+    bool inner = last_.inner;
+    bool line = last_.op == kind;
+    std::string t = last_.text;
+    count_ = n;
+    if (line) return op_line(kind);
+    op_pending_ = 0;
+    inner_pending_ = false;
+    count_ = 0;
+    char from = insert_from_;
+    insert_from_ = 0;
+    for (int i = 0; i < n; ++i) op_word(kind, inner);
+    insert_from_ = from;
+    if (kind == 'c' && !t.empty()) {
+      snapshot();
+      buf_.insert_str(row_, col_, t);
+      col_ += t.size();
+    }
+    last_.kind = kind;
+    last_.op = 0;
+    last_.inner = inner;
+    last_.count = n;
+    last_.text = std::move(t);
+    set_curswant();
+    return true;
+  }
+  if (kind == 'p') {
+    std::string s = reg_;
+    bool lw = last_.linewise;
+    count_ = 0;
+    for (int i = 0; i < n; ++i) paste_text(s, lw);
+    last_.kind = 'p';
+    last_.linewise = lw;
+    last_.count = n;
+    return true;
+  }
+  if (kind == 'i') {
+    if (last_.text.empty()) return true;
+    std::string t = last_.text;
+    snapshot();
+    for (int i = 0; i < n; ++i) {
+      size_t k = 0;
+      while (k < t.size()) {
+        size_t nl = t.find('\n', k);
+        if (nl == std::string::npos) {
+          buf_.insert_str(row_, col_, t.substr(k));
+          col_ += t.size() - k;
+          break;
+        }
+        buf_.insert_str(row_, col_, t.substr(k, nl - k));
+        col_ += nl - k;
+        buf_.split(row_, col_);
+        row_ += 1;
+        col_ = 0;
+        k = nl + 1;
+      }
+    }
+    last_.kind = 'i';
+    last_.text = std::move(t);
+    last_.count = n;
+    count_ = 0;
+    set_curswant();
+    return true;
+  }
+  count_ = 0;
+  return true;
+}
+
 bool Editor::undo_last() {
   if (undo_.empty()) {
     msg_ = "already at oldest change";
@@ -3670,6 +4523,8 @@ bool Editor::complete() {
   } else if (ft == "c" || ft == "cpp" || ft == "objc" || ft == "objcpp") {
     for (const char* const* p = kCKw; *p; ++p) add(*p);
     for (const char* const* p = kCTy; *p; ++p) add(*p);
+  } else if (ft == "make") {
+    for (const char* const* p = kMakeKw; *p; ++p) add(*p);
   } else {
     for (const char* const* p = kCommonKw; *p; ++p) add(*p);
   }
@@ -3800,6 +4655,13 @@ bool Editor::op_line(char op) {
     s += '\n';
   }
   if (op == 'd') snapshot();
+  if (op == 'd') {
+    last_.kind = 'd';
+    last_.op = 'd';
+    last_.inner = false;
+    last_.sel = false;
+    last_.count = n;
+  }
   reg_ = s;
   reg_line_ = true;
   if (op == 'd') {
@@ -3810,6 +4672,75 @@ bool Editor::op_line(char op) {
     set_curswant();
   }
   clear_sel();
+  return true;
+}
+
+bool Editor::shift_indent(bool left) {
+  if (buf_.binary()) {
+    msg_ = "binary";
+    op_pending_ = 0;
+    count_ = 0;
+    return true;
+  }
+  remember_change(left ? '<' : '>');
+  snapshot();
+  size_t a = row_, b = row_;
+  if (sel_on_) {
+    size_t ac, bc;
+    sel_bounds(&a, &ac, &b, &bc);
+  } else if (op_pending_ == '>' || op_pending_ == '<') {
+    int n = repeat();
+    if (n > 1) {
+      size_t last = a + static_cast<size_t>(n) - 1;
+      if (last >= buf_.nlines()) last = buf_.nlines() - 1;
+      b = last;
+    }
+  }
+  op_pending_ = 0;
+  count_ = 0;
+  std::string unit = indent_unit();
+  int sw = shiftwidth();
+  for (size_t r = a; r <= b && r < buf_.nlines(); ++r) {
+    std::string ln = buf_.line(r);
+    if (!left) {
+      buf_.set_line(r, unit + ln);
+      continue;
+    }
+    if (ln.empty()) continue;
+    if (ln[0] == '\t') {
+      ln.erase(0, 1);
+      buf_.set_line(r, std::move(ln));
+      continue;
+    }
+    size_t n = 0;
+    int w = 0;
+    while (n < ln.size() && ln[n] == ' ' && w < sw) {
+      ++n;
+      ++w;
+    }
+    if (n) {
+      ln.erase(0, n);
+      buf_.set_line(r, std::move(ln));
+    }
+  }
+  if (sel_on_) {
+    if (!left) {
+      sel_col_ += unit.size();
+      col_ += unit.size();
+    } else {
+      size_t n = unit.size();
+      if (sel_col_ >= n) sel_col_ -= n;
+      else sel_col_ = 0;
+      if (col_ >= n) col_ -= n;
+      else col_ = 0;
+    }
+  } else {
+    if (!left) col_ += unit.size();
+    else if (col_ >= unit.size()) col_ -= unit.size();
+    else col_ = 0;
+  }
+  set_curswant();
+  wrap_w_ = -1;
   return true;
 }
 
@@ -4112,14 +5043,21 @@ bool Editor::handle_normal(int k) {
     }
     if (k == 'w') {
       int n = repeat();
+      bool inner = inner_pending_;
+      last_.kind = op;
+      last_.op = 0;
+      last_.inner = inner;
+      last_.sel = false;
+      last_.count = n;
+      last_.text.clear();
       count_ = 0;
       op_pending_ = 0;
-      bool inner = inner_pending_;
       inner_pending_ = false;
       for (int i = 0; i < n; ++i) op_word(op, inner);
       return true;
     }
     if ((k == 'd' && op == 'd') || (k == 'y' && op == 'y')) return op_line(op);
+    if ((k == '>' && op == '>') || (k == '<' && op == '<')) return shift_indent(op == '<');
     op_pending_ = 0;
     inner_pending_ = false;
     count_ = 0;
@@ -4133,12 +5071,16 @@ bool Editor::handle_normal(int k) {
   if (k == 'i') {
     hl_len_ = 0;
     snapshot();
+    insert_rec_.clear();
+    insert_from_ = 'i';
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'a') {
     snapshot();
     move_right();
+    insert_rec_.clear();
+    insert_from_ = 'a';
     mode_ = Mode::Insert;
     return true;
   }
@@ -4150,6 +5092,8 @@ bool Editor::handle_normal(int k) {
     row_ += 1;
     col_ = 0;
     apply_auto_indent(lead);
+    insert_rec_.clear();
+    insert_from_ = 'o';
     mode_ = Mode::Insert;
     return true;
   }
@@ -4163,18 +5107,24 @@ bool Editor::handle_normal(int k) {
     buf_.split(row_, 0);
     col_ = 0;
     apply_auto_indent(lead);
+    insert_rec_.clear();
+    insert_from_ = 'O';
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'I') {
     snapshot();
     col_ = 0;
+    insert_rec_.clear();
+    insert_from_ = 'I';
     mode_ = Mode::Insert;
     return true;
   }
   if (k == 'A') {
     snapshot();
     col_ = buf_.line(row_).size();
+    insert_rec_.clear();
+    insert_from_ = 'A';
     mode_ = Mode::Insert;
     return true;
   }
@@ -4231,13 +5181,22 @@ bool Editor::handle_normal(int k) {
     return true;
   }
   if (k == 'x') {
-    if (sel_on_) return yank_sel(false, true);
+    if (sel_on_) {
+      remember_change('d');
+      return yank_sel(false, true);
+    }
     int n = repeat();
+    remember_change('x');
     count_ = 0;
     snapshot();
     for (int i = 0; i < n; ++i) buf_.erase(row_, col_);
     set_curswant();
     return true;
+  }
+  if (k == '~') return toggle_case();
+  if (k == '.') {
+    g_pending_ = false;
+    return repeat_last();
   }
   if (k == 'y') {
     if (sel_on_) return yank_sel(false, false);
@@ -4245,8 +5204,27 @@ bool Editor::handle_normal(int k) {
     return true;
   }
   if (k == 'd') {
-    if (sel_on_) return yank_sel(false, true);
+    if (sel_on_) {
+      remember_change('d');
+      return yank_sel(false, true);
+    }
     op_pending_ = 'd';
+    return true;
+  }
+  if (k == '>') {
+    if (sel_on_) {
+      op_pending_ = 0;
+      return shift_indent(false);
+    }
+    op_pending_ = '>';
+    return true;
+  }
+  if (k == '<') {
+    if (sel_on_) {
+      op_pending_ = 0;
+      return shift_indent(true);
+    }
+    op_pending_ = '<';
     return true;
   }
   if (k == 'u') return undo_last();
@@ -4254,6 +5232,8 @@ bool Editor::handle_normal(int k) {
   if (k == 'c') {
     if (sel_on_) {
       yank_sel(false, true);
+      insert_rec_.clear();
+      insert_from_ = 'c';
       mode_ = Mode::Insert;
       return true;
     }
@@ -4273,6 +5253,8 @@ bool Editor::handle_normal(int k) {
     return true;
   }
   if (k == 'p') {
+    remember_change('p');
+    last_.linewise = reg_line_;
     paste_text(reg_, reg_line_);
     return true;
   }
@@ -4289,8 +5271,11 @@ bool Editor::handle_normal(int k) {
     mode_ = Mode::Search;
     cmd_.clear();
     search_fwd_ = true;
+    search_word_ = false;
     return true;
   }
+  if (k == '*') return search_word(true);
+  if (k == '#') return search_word(false);
   if (k == 'n') return search_next(true);
   if (k == 'N') return search_next(false);
   if (k == ':') {
@@ -4317,13 +5302,28 @@ bool Editor::handle_normal(int k) {
 
 bool Editor::handle_insert(int k) {
   if (k == Term::kKeyEsc) {
+    if (insert_from_) {
+      char from = insert_from_;
+      bool inner = last_.inner;
+      last_.kind = from == 'c' ? 'c' : 'i';
+      last_.text = insert_rec_;
+      last_.count = 1;
+      last_.sel = false;
+      last_.inner = inner;
+      if (from == 'c') last_.op = 0;
+      insert_from_ = 0;
+      insert_rec_.clear();
+    }
     mode_ = Mode::Normal;
     if (col_ > 0) col_ = utf8_prev(buf_.line(row_), col_);
     set_curswant();
     sync_splash();
     return true;
   }
-  if (k == Term::kKeyEnter) return insert_newline();
+  if (k == Term::kKeyEnter) {
+    if (insert_from_) insert_rec_ += '\n';
+    return insert_newline();
+  }
   if (k == Term::kKeyTab) return complete();
   if (k == Term::kKeyBackspace) {
     if (is_code_ft(buf_.filetype()) && col_ > 0 && col_ < buf_.line(row_).size()) {
@@ -4337,6 +5337,10 @@ bool Editor::handle_insert(int k) {
         set_curswant();
         return true;
       }
+    }
+    if (insert_from_ && !insert_rec_.empty()) {
+      size_t p = utf8_prev(insert_rec_, insert_rec_.size());
+      insert_rec_.resize(p);
     }
     if (outdent_backspace()) return true;
     buf_.backspace(&row_, &col_);
@@ -4392,7 +5396,20 @@ bool Editor::handle_insert(int k) {
         }
       }
     }
-    if (insert_pair(static_cast<char32_t>(k))) return true;
+    if (insert_from_) {
+      char enc[4];
+      size_t n = utf8_encode(static_cast<char32_t>(k), enc);
+      insert_rec_.append(enc, n);
+    }
+    if (insert_pair(static_cast<char32_t>(k))) {
+      if (insert_from_) {
+        if (k == '(') insert_rec_ += ')';
+        else if (k == '[') insert_rec_ += ']';
+        else if (k == '{') insert_rec_ += '}';
+        else if (k == '"' || k == '\'') insert_rec_ += static_cast<char>(k);
+      }
+      return true;
+    }
     buf_.insert(row_, col_, static_cast<char32_t>(k));
     char enc[4];
     col_ += utf8_encode(static_cast<char32_t>(k), enc);
@@ -4451,7 +5468,11 @@ bool Editor::handle_command(int k) {
       if (search_.empty()) return true;
       size_t r = row_, c = col_;
       if (c < buf_.line(r).size()) c = utf8_next(buf_.line(r), c);
-      if (!search_from(r, c, search_fwd_, true)) msg_ = "no match";
+      if (!search_from(r, c, search_fwd_, true)) {
+        msg_ = "no match";
+        return true;
+      }
+      show_search_count();
       return true;
     }
     if (name_pending_) return commit_save_name() || !want_quit_;

@@ -29,6 +29,7 @@ extern const char* const kCKw[];
 extern const char* const kCTy[];
 extern const char* const kRsKw[];
 extern const char* const kRsTy[];
+extern const char* const kMakeKw[];
 bool is_code_ft(const std::string& ft);
 
 // Vim-like: only the line-start state is kept. tok may be null (state walk).

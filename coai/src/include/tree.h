@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -8,6 +9,8 @@ struct TreeNode {
   std::string path;
   bool is_dir = false;
   bool expanded = false;
+  int64_t mtime_sec = 0;
+  int64_t mtime_nsec = 0;
   std::vector<TreeNode> kids;
 };
 
@@ -24,6 +27,7 @@ class Tree {
   void toggle(size_t i);
   int collapse(size_t i);
   void reload_dir(const std::string& dir);
+  void refresh();
   int index_of(const std::string& path) const;
   int reveal(const std::string& path);
   bool empty() const { return rows_.empty(); }
@@ -35,6 +39,7 @@ class Tree {
   void load_kids(TreeNode* n);
   void walk(const TreeNode* n, int depth, unsigned last_mask);
   TreeNode* find_node(TreeNode* n, const std::string& path);
+  void refresh_node(TreeNode* n);
 
   std::string root_;
   TreeNode root_node_;

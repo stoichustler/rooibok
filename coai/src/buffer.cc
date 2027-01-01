@@ -11,6 +11,31 @@
 
 Buffer::Buffer() { lines_.emplace_back(); }
 
+void Buffer::capture_disk() {
+  disk_ok_ = false;
+  disk_sec_ = 0;
+  disk_nsec_ = 0;
+  disk_size_ = -1;
+  if (path_.empty()) return;
+  struct stat st {};
+  if (stat(path_.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
+  disk_sec_ = static_cast<int64_t>(st.st_mtim.tv_sec);
+  disk_nsec_ = static_cast<int64_t>(st.st_mtim.tv_nsec);
+  disk_size_ = static_cast<int64_t>(st.st_size);
+  disk_ok_ = true;
+}
+
+bool Buffer::disk_changed() const {
+  if (path_.empty()) return false;
+  struct stat st {};
+  bool exists = stat(path_.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+  if (!disk_ok_) return exists;
+  if (!exists) return true;
+  return static_cast<int64_t>(st.st_mtim.tv_sec) != disk_sec_ ||
+         static_cast<int64_t>(st.st_mtim.tv_nsec) != disk_nsec_ ||
+         static_cast<int64_t>(st.st_size) != disk_size_;
+}
+
 void Buffer::detect() {
   ft_ = detect_filetype(path_, lines_);
   indent_ = detect_indent(path_, lines_, ft_);
@@ -53,11 +78,13 @@ void Buffer::new_file(const std::string& path) {
   binary_ = false;
   ++rev_;
   detect();
+  capture_disk();
 }
 
 void Buffer::set_path(const std::string& path) {
   path_ = path;
   detect();
+  capture_disk();
 }
 
 void Buffer::set_line(size_t i, std::string s) {
@@ -128,7 +155,7 @@ bool Buffer::load(const std::string& path, bool hex) {
     for (size_t i = 0; i < raw.size(); ++i) {
       if (raw[i] == '\n') {
         if (!cur.empty() && cur.back() == '\r') cur.pop_back();
-        if (cur.size() > 16384) cur.resize(16384);
+        if (cur.size() > 1024 * 1024) cur.resize(1024 * 1024);
         fresh.push_back(std::move(cur));
         cur.clear();
       } else {
@@ -157,6 +184,7 @@ bool Buffer::load(const std::string& path, bool hex) {
   } else {
     detect();
   }
+  capture_disk();
   return true;
 }
 
@@ -175,6 +203,7 @@ bool Buffer::save_as(const std::string& path) {
   path_ = path;
   dirty_ = false;
   detect();
+  capture_disk();
   return true;
 }
 

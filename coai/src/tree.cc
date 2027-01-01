@@ -1,6 +1,7 @@
 #include "tree.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -22,10 +23,29 @@ std::string join(const std::string& a, const std::string& b) {
   return a + "/" + b;
 }
 
+void stamp_node(TreeNode* n) {
+  struct stat st {};
+  if (stat(n->path.c_str(), &st) != 0) {
+    n->mtime_sec = 0;
+    n->mtime_nsec = 0;
+    return;
+  }
+  n->mtime_sec = static_cast<int64_t>(st.st_mtim.tv_sec);
+  n->mtime_nsec = static_cast<int64_t>(st.st_mtim.tv_nsec);
+}
+
+bool dir_changed(const TreeNode* n) {
+  struct stat st {};
+  if (stat(n->path.c_str(), &st) != 0) return true;
+  return static_cast<int64_t>(st.st_mtim.tv_sec) != n->mtime_sec ||
+         static_cast<int64_t>(st.st_mtim.tv_nsec) != n->mtime_nsec;
+}
+
 }  // namespace
 
 void Tree::load_kids(TreeNode* n) {
   n->kids.clear();
+  stamp_node(n);
   DIR* d = opendir(n->path.c_str());
   if (!d) return;
   std::vector<TreeNode> dirs, files;
@@ -123,6 +143,35 @@ void Tree::reload_dir(const std::string& dir) {
   if (!n || !n->is_dir) return;
   n->expanded = true;
   load_kids(n);
+  flatten();
+}
+
+void Tree::refresh_node(TreeNode* n) {
+  if (!n || !n->is_dir) return;
+  if (n->expanded && dir_changed(n)) {
+    std::vector<std::string> open;
+    for (auto& c : n->kids) {
+      if (c.is_dir && c.expanded) open.push_back(c.path);
+    }
+    load_kids(n);
+    for (auto& c : n->kids) {
+      if (!c.is_dir) continue;
+      for (const auto& p : open) {
+        if (c.path == p) {
+          c.expanded = true;
+          break;
+        }
+      }
+    }
+  }
+  for (auto& c : n->kids) {
+    if (c.is_dir && c.expanded) refresh_node(&c);
+  }
+}
+
+void Tree::refresh() {
+  if (root_.empty()) return;
+  refresh_node(&root_node_);
   flatten();
 }
 

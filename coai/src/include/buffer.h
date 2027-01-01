@@ -41,10 +41,12 @@ class Buffer {
   void set_path(const std::string& path);
   void set_line(size_t i, std::string s);
   void replace_all(std::vector<std::string> lines, bool dirty);
+  bool disk_changed() const;
 
  private:
   void detect();
   void ensure_state() const;
+  void capture_disk();
 
   std::string path_;
   std::string ft_;
@@ -53,6 +55,10 @@ class Buffer {
   bool dirty_ = false;
   bool binary_ = false;
   uint64_t rev_ = 0;
+  int64_t disk_sec_ = 0;
+  int64_t disk_nsec_ = 0;
+  int64_t disk_size_ = -1;
+  bool disk_ok_ = false;
   bool syn_on_ = false;
   mutable std::vector<int> syn_state_;  // start-of-line state, size nlines+1
   mutable std::vector<Syn> syn_tok_;
