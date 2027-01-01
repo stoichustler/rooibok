@@ -2,7 +2,7 @@
 # Host RAM is 512 MiB (0x00000000..0x20000000). Kernel at 64 MiB, ZBI
 # under that window. Do not use the old 0x0a200000 ramdisk address.
 
-BOARD_GNI := //boards/kedge2.gni
+BOARD_GNI := //rooibok/kedge2.gni
 BOARD_IS_EMU := 0
 
 FIT_KERNEL_LOAD := 0x04000000

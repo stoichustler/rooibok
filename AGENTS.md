@@ -31,7 +31,8 @@ I follow `coding`. On top of that:
 3. Debug-only change: I wrap with `__DEBUG__` so it can be stripped later.
 4. Board-specific code: I put it under that board's directory. I do not change generic code every board uses. If a generic file must branch, I wrap with `__${BOARD}__` (example: `__qemu__`, `__kedge2__`, `__zero3w__`).
 5. I put Rooibok-specific code in one place, not scattered through the tree:
-   `src/rooibok/` for `src/`, `zircon/kernel/hypervisor/rooibok/` for `zircon/`.
+   `rooibok/` for product/board/bundle/build/tools, `src/rooibok/` for `src/`,
+   `zircon/kernel/hypervisor/rooibok/` for `zircon/`.
    If a change cannot live there, I follow 2 and 4: keep the original path and wrap with `__ROOIBOK__` (Rust: `rooibok`); board-only code goes under that board's directory, or is wrapped with `__${BOARD}__` if a shared file must branch.
 
 ## Compilation

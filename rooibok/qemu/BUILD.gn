@@ -1,0 +1,75 @@
+# Copyright 2026 The Fuchsia Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("//build/assembly/board_configuration.gni")
+import("//build/assembly/board_input_bundle.gni")
+import("//build/assembly/generated_partitions_config.gni")
+import("//build/info/info.gni")
+
+generated_partitions_config("partitions") {
+  hw_revision = ""
+  zbi_r = "zircon_r"
+}
+
+board_input_bundle("main_bundle") {
+  drivers = [
+    {
+      package_target = "//src/devices/block/drivers/nvme:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/nvme.cm" ]
+    },
+    {
+      package_target = "//src/devices/block/drivers/ahci:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/ahci.cm" ]
+    },
+    {
+      package_target = "//src/devices/board/drivers/qemu-arm64:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/qemu-arm64.cm" ]
+    },
+    {
+      package_target = "//src/devices/rtc/drivers/pl031-rtc:package"
+      package_set = "bootfs"
+      driver_components = [ "meta/pl031-rtc.cm" ]
+    },
+  ]
+  version = build_info_version
+}
+
+board_configuration("qemu") {
+  partitions_config = ":partitions"
+  provided_features = [
+    "fuchsia::driver_framework_v2_support",
+    "fuchsia::real_time_clock",
+    "fuchsia::bus_kpci",
+  ]
+
+  input_bundles = [
+    ":main_bundle",
+    "//rooibok/virtio-headless",
+  ]
+
+  hardware_info = {
+    name = "qemu-arm64"
+    product_id = 1
+    vendor_id = 1
+    revision = 1
+  }
+
+  filesystems = {
+    fvm = {
+      slice_size = 8388608
+      blobfs = {
+        size_checker_maximum_bytes = 5216665600
+      }
+      sparse_output = {
+      }
+    }
+    fxfs = {
+      size_checker_maximum_bytes = 5216665600
+    }
+  }
+  version = build_info_version
+}

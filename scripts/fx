@@ -234,19 +234,19 @@ fi
 # run `source scripts/fx-env.sh`
 export PATH="$PATH:${script_dir}"
 
-declare -r vars_sh="${fuchsia_dir}/tools/devshell/lib/vars.sh"
+declare -r vars_sh="${fuchsia_dir}/rooibok/tools/devshell/lib/vars.sh"
 source "${vars_sh}" || exit $?
 
-declare -r metrics_sh="${fuchsia_dir}/tools/devshell/lib/metrics.sh"
+declare -r metrics_sh="${fuchsia_dir}/rooibok/tools/devshell/lib/metrics.sh"
 source "${metrics_sh}" || exit $?
 
-declare -r cmd_locator_sh="${fuchsia_dir}/tools/devshell/lib/fx-cmd-locator.sh"
+declare -r cmd_locator_sh="${fuchsia_dir}/rooibok/tools/devshell/lib/fx-cmd-locator.sh"
 source "${cmd_locator_sh}" || exit $?
 
-declare -r features_sh="${fuchsia_dir}/tools/devshell/lib/fx-optional-features.sh"
+declare -r features_sh="${fuchsia_dir}/rooibok/tools/devshell/lib/fx-optional-features.sh"
 source "${features_sh}" || exit $?
 
-declare -r suggest_py="${fuchsia_dir}/tools/devshell/lib/fx-cmd-suggestions.py"
+declare -r suggest_py="${fuchsia_dir}/rooibok/tools/devshell/lib/fx-cmd-suggestions.py"
 
 while [[ $# -ne 0 ]]; do
   case $1 in

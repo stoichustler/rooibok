@@ -216,8 +216,8 @@ mod tests {
     #[test]
     fn test_serialize() {
         let package_manifest_list = PackageManifestList::from(vec![
-            "obj/build/images/config-data/package_manifest.json".into(),
-            "obj/build/images/shell-commands/package_manifest.json".into(),
+            "obj/rooibok/build/images/config-data/package_manifest.json".into(),
+            "obj/rooibok/build/images/shell-commands/package_manifest.json".into(),
             "obj/src/sys/component_index/component_index/package_manifest.json".into(),
         ]);
 
@@ -227,8 +227,8 @@ mod tests {
                 {
                     "content": {
                         "manifests": [
-                            "obj/build/images/config-data/package_manifest.json",
-                            "obj/build/images/shell-commands/package_manifest.json",
+                            "obj/rooibok/build/images/config-data/package_manifest.json",
+                            "obj/rooibok/build/images/shell-commands/package_manifest.json",
                             "obj/src/sys/component_index/component_index/package_manifest.json",
                         ]
                     },
@@ -253,8 +253,8 @@ mod tests {
             "content": {
                 "paths_relative": "working_dir",
                 "manifests": [
-                    "obj/build/images/config-data/package_manifest.json",
-                    "obj/build/images/shell-commands/package_manifest.json",
+                    "obj/rooibok/build/images/config-data/package_manifest.json",
+                    "obj/rooibok/build/images/shell-commands/package_manifest.json",
                     "obj/src/sys/component_index/component_index/package_manifest.json"
                 ]
             }
@@ -268,8 +268,8 @@ mod tests {
             PackageManifestList(VersionedPackageManifestList::Version1(PackageManifestListV1 {
                 paths_relative: RelativeTo::WorkingDir,
                 manifests: vec![
-                    "obj/build/images/config-data/package_manifest.json".into(),
-                    "obj/build/images/shell-commands/package_manifest.json".into(),
+                    "obj/rooibok/build/images/config-data/package_manifest.json".into(),
+                    "obj/rooibok/build/images/shell-commands/package_manifest.json".into(),
                     "obj/src/sys/component_index/component_index/package_manifest.json".into(),
                 ]
             })),
@@ -279,8 +279,8 @@ mod tests {
         assert_eq!(
             package_manifest_list.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             vec![
-                "obj/build/images/config-data/package_manifest.json",
-                "obj/build/images/shell-commands/package_manifest.json",
+                "obj/rooibok/build/images/config-data/package_manifest.json",
+                "obj/rooibok/build/images/shell-commands/package_manifest.json",
                 "obj/src/sys/component_index/component_index/package_manifest.json",
             ]
         );
@@ -291,8 +291,8 @@ mod tests {
             "content": {
                 "paths_relative": "file",
                 "manifests": [
-                    "obj/build/images/config-data/package_manifest.json",
-                    "obj/build/images/shell-commands/package_manifest.json",
+                    "obj/rooibok/build/images/config-data/package_manifest.json",
+                    "obj/rooibok/build/images/shell-commands/package_manifest.json",
                     "obj/src/sys/component_index/component_index/package_manifest.json"
                 ]
             }
@@ -306,8 +306,8 @@ mod tests {
             PackageManifestList(VersionedPackageManifestList::Version1(PackageManifestListV1 {
                 paths_relative: RelativeTo::File,
                 manifests: vec![
-                    manifest_dir.join("obj/build/images/config-data/package_manifest.json"),
-                    manifest_dir.join("obj/build/images/shell-commands/package_manifest.json"),
+                    manifest_dir.join("obj/rooibok/build/images/config-data/package_manifest.json"),
+                    manifest_dir.join("obj/rooibok/build/images/shell-commands/package_manifest.json"),
                     manifest_dir
                         .join("obj/src/sys/component_index/component_index/package_manifest.json"),
                 ]
@@ -318,8 +318,8 @@ mod tests {
         assert_eq!(
             package_manifest_list.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             vec![
-                manifest_dir.join("obj/build/images/config-data/package_manifest.json"),
-                manifest_dir.join("obj/build/images/shell-commands/package_manifest.json"),
+                manifest_dir.join("obj/rooibok/build/images/config-data/package_manifest.json"),
+                manifest_dir.join("obj/rooibok/build/images/shell-commands/package_manifest.json"),
                 manifest_dir
                     .join("obj/src/sys/component_index/component_index/package_manifest.json"),
             ]
@@ -329,8 +329,8 @@ mod tests {
     #[test]
     fn test_to_writer() {
         let package_manifest_list = PackageManifestList::from(vec![
-            "obj/build/images/config-data/package_manifest.json".into(),
-            "obj/build/images/shell-commands/package_manifest.json".into(),
+            "obj/rooibok/build/images/config-data/package_manifest.json".into(),
+            "obj/rooibok/build/images/shell-commands/package_manifest.json".into(),
             "obj/src/sys/component_index/component_index/package_manifest.json".into(),
         ]);
 
@@ -343,8 +343,8 @@ mod tests {
               \"version\":\"1\",\
               \"content\":{\
                   \"manifests\":[\
-                      \"obj/build/images/config-data/package_manifest.json\",\
-                      \"obj/build/images/shell-commands/package_manifest.json\",\
+                      \"obj/rooibok/build/images/config-data/package_manifest.json\",\
+                      \"obj/rooibok/build/images/shell-commands/package_manifest.json\",\
                       \"obj/src/sys/component_index/component_index/package_manifest.json\"\
                   ]\
               }\
@@ -420,16 +420,16 @@ mod tests {
     #[test]
     fn test_iter() {
         let package_manifest_list = PackageManifestList::from(vec![
-            "obj/build/images/config-data/package_manifest.json".into(),
-            "obj/build/images/shell-commands/package_manifest.json".into(),
+            "obj/rooibok/build/images/config-data/package_manifest.json".into(),
+            "obj/rooibok/build/images/shell-commands/package_manifest.json".into(),
             "obj/src/sys/component_index/component_index/package_manifest.json".into(),
         ]);
 
         assert_eq!(
             package_manifest_list.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             vec![
-                "obj/build/images/config-data/package_manifest.json",
-                "obj/build/images/shell-commands/package_manifest.json",
+                "obj/rooibok/build/images/config-data/package_manifest.json",
+                "obj/rooibok/build/images/shell-commands/package_manifest.json",
                 "obj/src/sys/component_index/component_index/package_manifest.json",
             ]
         );
@@ -438,8 +438,8 @@ mod tests {
     #[test]
     fn test_into_iter() {
         let entries = vec![
-            "obj/build/images/config-data/package_manifest.json".into(),
-            "obj/build/images/shell-commands/package_manifest.json".into(),
+            "obj/rooibok/build/images/config-data/package_manifest.json".into(),
+            "obj/rooibok/build/images/shell-commands/package_manifest.json".into(),
             "obj/src/sys/component_index/component_index/package_manifest.json".into(),
         ];
         let package_manifest_list = PackageManifestList::from(entries.clone());

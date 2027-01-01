@@ -2,10 +2,12 @@
 #
 #   export ROOIBOK_SDK=/path/to/rooibok-sdk
 #   make BOARD=qemu        # Rooibok product + LK
+#   make BOARD=qemu ROOIBOK_SDK=../rooibok-sdk
 #   make qemu              # boot the assembled product in QEMU
 #   make lk BOARD=qemu     # LK only
 #   make BOARD=kedge2
 #   make flash BOARD=kedge2  # write existing images; does not build
+#   SDK= is an alias for ROOIBOK_SDK.
 #
 # Board knobs live in make/<board>.mk. Adding a board is a new file there.
 # Does not put SDK files or symlinks in the source tree. GN sees
@@ -21,7 +23,9 @@ BOARDS := $(sort $(basename $(notdir $(wildcard $(ROOT)/make/*.mk))))
 BOARD_MK := $(ROOT)/make/$(BOARD).mk
 
 ifeq ($(origin ROOIBOK_SDK),undefined)
-  ifneq ($(wildcard $(ROOT)/../rooibok-sdk/prebuilt/third_party/gn),)
+  ifdef SDK
+    ROOIBOK_SDK := $(abspath $(SDK))
+  else ifneq ($(wildcard $(ROOT)/../rooibok-sdk/prebuilt/third_party/gn),)
     ROOIBOK_SDK := $(abspath $(ROOT)/../rooibok-sdk)
   endif
 endif
@@ -29,6 +33,9 @@ endif
 ifeq ($(ROOIBOK_SDK),)
   $(error set ROOIBOK_SDK to the SDK tree (prebuilt/ + third_party/))
 endif
+# Command-line ROOIBOK_SDK=../rooibok-sdk is relative to cwd; LK make -C
+# lk would then look under lk/../rooibok-sdk. Always resolve now.
+ROOIBOK_SDK := $(abspath $(ROOIBOK_SDK))
 # Relative to ROOT so out/ survives the tree moving (SSD remount, new host).
 SDK_REL := $(shell realpath --relative-to=$(ROOT) $(ROOIBOK_SDK))
 
@@ -64,14 +71,14 @@ PY_BIN    := $(ROOIBOK_SDK)/prebuilt/third_party/python3/$(HOST_TAG_SDK)/bin
 PY_GN     := $(SRCROOT)/prebuilt/third_party/python3/$(HOST_TAG_GN)/bin/python3.11
 RUST_HOST := $(ROOIBOK_SDK)/prebuilt/third_party/rust/host/$(HOST_TAG_SDK)
 
-PRODUCT_GNI := //products/$(PRODUCT).gni
+PRODUCT_GNI := //rooibok/$(PRODUCT).gni
 
 QEMU_BIN := $(ROOIBOK_SDK)/prebuilt/third_party/qemu/$(HOST_TAG_SDK)/bin/qemu-system-aarch64
 SYSTEM_A := $(OUT)/obj/build/images/fuchsia/product_bundle/system_a
 BOOT_SHIM := $(SYSTEM_A)/linux-arm64-boot-shim.bin
 FUCHSIA_ZBI := $(SYSTEM_A)/fuchsia.zbi
 FXFS_BLK := $(SYSTEM_A)/fxfs.blk
-ITS_SRC := $(ROOT)/build/rooibok/rooibok.its
+ITS_SRC := $(ROOT)/rooibok/rooibok.its
 ROOIBOK_IMG := $(OUT)/rooibok.img
 
 LK_DIR := $(ROOT)/lk
@@ -105,14 +112,22 @@ ensure-prebuilts:
 	@if [ ! -f "$(OUT)/.srcroot.stamp" ]; then \
 	  $(MAKE) --no-print-directory $(OUT)/.srcroot.stamp $(OUT)/.prebuilt.stamp $(OUT)/.third_party.stamp; \
 	else \
-	  need_src=0; need_sdk=0; \
-	  if [ ! -e "$(SRCROOT)/zircon" ] || [ ! -e "$(SRCROOT)/build" ]; then need_src=1; fi; \
+	  need_src=0; need_sdk=0; gn_stale=0; \
+	  if [ ! -e "$(SRCROOT)/zircon" ] || [ ! -e "$(SRCROOT)/rooibok" ]; then need_src=1; fi; \
+	  if [ ! -e "$(SRCROOT)/build/config/BUILDCONFIG.gn" ]; then need_src=1; fi; \
+	  if [ ! -e "$(SRCROOT)/bundles/assembly/platform_aibs.gni" ]; then need_src=1; fi; \
+	  if [ ! -e "$(SRCROOT)/tools/devshell/lib/vars.sh" ]; then need_src=1; fi; \
+	  if ! cmp -s "$(ROOT)/.gn" "$(SRCROOT)/.gn" 2>/dev/null; then gn_stale=1; need_src=1; fi; \
 	  case "$$(readlink "$(SRCROOT)/zircon" 2>/dev/null)" in /*) need_src=1;; esac; \
 	  if [ ! -e "$(PY_GN)" ]; then need_sdk=1; fi; \
 	  if [ "$$(cat $(OUT)/.prebuilt.stamp 2>/dev/null)" != "$(SDK_REL)" ]; then need_sdk=1; fi; \
 	  case "$$(readlink "$(PY_GN)" 2>/dev/null)" in /*) need_sdk=1;; esac; \
-	  if [ "$$need_src" = 1 ]; then \
+	  if [ "$$gn_stale" = 1 ]; then \
+	    rm -f "$(OUT)/.srcroot.stamp"; \
+	    $(MAKE) --no-print-directory $(OUT)/.srcroot.stamp; \
+	  elif [ "$$need_src" = 1 ]; then \
 	    $(MAKE) --no-print-directory srcroot-links; \
+	    touch "$(OUT)/.srcroot.stamp"; \
 	  fi; \
 	  if [ "$$need_sdk" = 1 ]; then \
 	    $(MAKE) --no-print-directory prebuilt-links third-party-links; \
@@ -135,14 +150,15 @@ gen: $(NINJA)
 
 ninja: $(NINJA)
 	@$(MAKE) --no-print-directory ensure-prebuilts
-	@$(NINJA_BIN) -C $(OUT) -j$(JOBS)
+	@cd "$(OUT)" && "$(NINJA_BIN)" -j$(JOBS)
 
-$(NINJA): $(ARGS_GN)
+$(NINJA): $(ARGS_GN) $(OUT)/.srcroot.stamp
 	@$(MAKE) --no-print-directory ensure-prebuilts
-	@# Skip gn gen when args.gn content did not change (its recipe leaves
-	@# mtime alone). Re-gen rewrites absolute flags and dirties the tree.
-	@if [ ! -f "$@" ] || [ "$(ARGS_GN)" -nt "$@" ]; then \
-	  cd "$(OUT)" && srcroot/prebuilt/third_party/gn/$(HOST_TAG_GN)/gn gen . --root=srcroot; \
+	@# Skip gn gen when args.gn and srcroot did not change. Re-gen rewrites
+	@# absolute flags and dirties the tree.
+	@if [ ! -f "$@" ] || [ "$(ARGS_GN)" -nt "$@" ] || \
+	    [ "$(OUT)/.srcroot.stamp" -nt "$@" ]; then \
+	  cd "$(OUT)" && srcroot/prebuilt/third_party/gn/$(HOST_TAG_GN)/gn gen . --root=srcroot || exit 1; \
 	  if [ -f "$(OUT)/build.ninja.d" ] && [ "$$(tail -c1 "$(OUT)/build.ninja.d")" != "" ]; then \
 	    echo >> "$(OUT)/build.ninja.d"; \
 	  fi; \
@@ -187,24 +203,22 @@ srcroot-links: | $(OUT)
 	    .clang-format .clang-tidy .editorconfig \
 	    analysis_options.yaml pyproject.toml pyrightconfig.json \
 	    rustfmt.toml LICENSE README.md \
-	    boards build bundles products \
-	    scripts sdk tools zircon; do \
+	    rooibok \
+	    scripts sdk src zircon; do \
 	  [ -e "$(ROOT)/$$n" ] || continue; \
 	  rm -rf "$(SRCROOT)/$$n"; \
 	  ln -sfnr "$(ROOT)/$$n" "$(SRCROOT)/$$n"; \
 	done
-	@# Per-subdir so src/diagnostics can overlay from sibling fuchsia.
-	@rm -rf "$(SRCROOT)/src"
-	@mkdir -p "$(SRCROOT)/src"
-	@for d in "$(ROOT)/src/"*; do \
-	  [ -e "$$d" ] || continue; \
-	  ln -sfnr "$$d" "$(SRCROOT)/src/$$(basename "$$d")"; \
-	done
-	@if [ -d "$(ROOT)/../fuchsia/src/diagnostics" ]; then \
-	  ln -sfnr "$(ROOT)/../fuchsia/src/diagnostics" "$(SRCROOT)/src/diagnostics"; \
-	fi
+	@# Overlay moved these under rooibok/; drop leftover srcroot links.
+	@rm -rf "$(SRCROOT)/boards" "$(SRCROOT)/products"
+	@# GN labels stay //build, //bundles, //tools. Checkout trees live
+	@# under rooibok/; alias them in srcroot only.
+	@rm -rf "$(SRCROOT)/build" "$(SRCROOT)/bundles" "$(SRCROOT)/tools"
+	@ln -sfnr "$(SRCROOT)/rooibok/build" "$(SRCROOT)/build"
+	@ln -sfnr "$(SRCROOT)/rooibok/bundles" "$(SRCROOT)/bundles"
+	@ln -sfnr "$(SRCROOT)/rooibok/tools" "$(SRCROOT)/tools"
 
-$(OUT)/.srcroot.stamp: Makefile | $(OUT)
+$(OUT)/.srcroot.stamp: Makefile .gn | $(OUT)
 	@$(MAKE) --no-print-directory srcroot-links
 	@# Regular files in out/ only. Unlink first so we never write through
 	@# a symlink into the Rooibok tree.
@@ -228,20 +242,19 @@ $(OUT)/.srcroot.stamp: Makefile | $(OUT)
 	@mkdir -p "$(SRCROOT)/docs/gen" "$(SRCROOT)/.jiri_root/update_history" \
 	  "$(SRCROOT)/integration"
 	@printf '%s\n' '29' > "$(SRCROOT)/integration/MILESTONE"
-	@mkdir -p "$(SRCROOT)/build/info/jiri_generated"
+	@mkdir -p "$(SRCROOT)/rooibok/build/info/jiri_generated"
 	@printf '%s\n' '0000000000000000000000000000000000000000' \
-	  > "$(SRCROOT)/build/info/jiri_generated/integration_daily_commit_hash.txt"
+	  > "$(SRCROOT)/rooibok/build/info/jiri_generated/integration_daily_commit_hash.txt"
 	@date -u +%s \
-	  > "$(SRCROOT)/build/info/jiri_generated/integration_daily_commit_stamp.txt"
+	  > "$(SRCROOT)/rooibok/build/info/jiri_generated/integration_daily_commit_stamp.txt"
 	@date -u +%s \
-	  > "$(SRCROOT)/build/info/jiri_generated/integration_commit_stamp.txt"
+	  > "$(SRCROOT)/rooibok/build/info/jiri_generated/integration_commit_stamp.txt"
 	@printf '%s\n' '0000000000000000000000000000000000000000' \
-	  > "$(SRCROOT)/build/info/jiri_generated/integration_commit_hash.txt"
+	  > "$(SRCROOT)/rooibok/build/info/jiri_generated/integration_commit_hash.txt"
 	@printf '%s\n' '<snapshot/>' > "$(SRCROOT)/.jiri_root/update_history/latest"
-	@if [ ! -f "$(SRCROOT)/docs/gen/boot-options.md" ] && \
-	   [ -f "$(ROOT)/../fuchsia/docs/gen/boot-options.md" ]; then \
-	  cp -a "$(ROOT)/../fuchsia/docs/gen/boot-options.md" \
-	    "$(SRCROOT)/docs/gen/boot-options.md"; \
+	@# Kernel golden check; update_goldens=true rewrites this on first ninja.
+	@if [ ! -f "$(SRCROOT)/docs/gen/boot-options.md" ]; then \
+	  printf '%s\n' '# Boot options' > "$(SRCROOT)/docs/gen/boot-options.md"; \
 	fi
 	@touch $@
 

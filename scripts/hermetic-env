@@ -77,13 +77,13 @@ if [[ "${script_dir}" != "${fuchsia_dir}"* ]]; then
 fi
 
 export FUCHSIA_DIR="${fuchsia_dir}"
-declare -r platform_sh="${fuchsia_dir}/tools/devshell/lib/platform.sh"
+declare -r platform_sh="${fuchsia_dir}/rooibok/tools/devshell/lib/platform.sh"
 source "${platform_sh}" || exit $?
 
 if [[ "${PATH#${PREBUILT_ALL_PATHS}}" == "${PATH}" ]]; then
   # Prebuilts have not been added to the path
   if [[ x"${FUCHSIA_HERMETIC_TOOLS}" == xy ]]; then
-    readonly newpath="${PREBUILT_ALL_PATHS}:${FUCHSIA_DIR}/tools/system"
+    readonly newpath="${PREBUILT_ALL_PATHS}:${FUCHSIA_DIR}/rooibok/tools/system"
   else
     readonly newpath="${PREBUILT_ALL_PATHS}:${PATH}"
   fi

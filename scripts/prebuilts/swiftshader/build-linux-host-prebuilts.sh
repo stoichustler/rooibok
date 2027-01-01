@@ -362,7 +362,7 @@ else
 fi
 
 if [[ -z "${TOOLCHAIN_FILE}" ]]; then
-  TOOLCHAIN_FILE="$(absolute_path "${SCRIPT_DIR}/../../..")/build/cmake/HostLinuxToolchain.cmake"
+  TOOLCHAIN_FILE="$(absolute_path "${SCRIPT_DIR}/../../..")/rooibok/build/cmake/HostLinuxToolchain.cmake"
 fi
 
 if [[ ! -f "${TOOLCHAIN_FILE}" ]]; then

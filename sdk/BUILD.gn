@@ -823,10 +823,9 @@ if (current_toolchain == default_toolchain) {
   # ":bazel_in_tree_idk" with broader visibility.
   group("ensure_bazel_in_tree_idk_is_populated_for_bazel_action") {
     visibility += [
-      "//boards/*",
       "//build/*",
       "//examples/*",
-      "//products/*",
+      "//rooibok/*",
       "//sdk/lib/driver/*",
       "//src/*",
       "//vendor/*",

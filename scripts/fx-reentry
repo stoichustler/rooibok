@@ -47,7 +47,7 @@ if [[ -z "${FUCHSIA_DIR}" || ! -d "${FUCHSIA_DIR}" ]]; then
   exit 1
 fi
 
-source "${FUCHSIA_DIR}/tools/devshell/lib/vars.sh" || exit $?
+source "${FUCHSIA_DIR}/rooibok/tools/devshell/lib/vars.sh" || exit $?
 
 is_valid_function() {
     declare -f "$1" > /dev/null

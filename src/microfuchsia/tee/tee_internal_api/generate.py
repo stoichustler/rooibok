@@ -9,7 +9,7 @@ from pathlib import Path
 
 # Add //build/rust to Python path so the bindgen import works.
 FUCHSIA_DIR = Path(__file__).parent.parent.parent.parent
-sys.path.append(str(FUCHSIA_DIR / "build" / "rust"))
+sys.path.append(str(FUCHSIA_DIR / "rooibok" / "build" / "rust"))
 
 from bindgen import Bindgen
 

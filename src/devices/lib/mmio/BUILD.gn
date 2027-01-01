@@ -35,7 +35,7 @@ visibility = [
   "//src/devices/board/drivers/nelson:*",
   "//src/devices/board/drivers/sherlock:*",
   "//src/devices/bus/drivers/pci:*",
-  "//src/devices/bus/drivers/pci/test:*",
+
   "//src/devices/bus/lib/virtio:*",
   "//src/devices/clock/drivers/amlogic-clk:*",
   "//src/devices/cpu/drivers/aml-cpu-legacy:*",

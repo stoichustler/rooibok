@@ -5,7 +5,7 @@
 
 # A script to regenerate config.h files for Fuchsia.
 
-source "$FUCHSIA_DIR"/tools/devshell/lib/vars.sh
+source "$FUCHSIA_DIR"/rooibok/tools/devshell/lib/vars.sh
 
 set -euxo pipefail
 

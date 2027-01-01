@@ -33,7 +33,7 @@ function __fx_env_main() {
     export FUCHSIA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
   fi
 
-  export DEBUGINFOD_URLS="$(source "$FUCHSIA_DIR/tools/devshell/lib/vars.sh" && echo -n "$DEBUGINFOD_URLS")"
+  export DEBUGINFOD_URLS="$(source "$FUCHSIA_DIR/rooibok/tools/devshell/lib/vars.sh" && echo -n "$DEBUGINFOD_URLS")"
 
   # __update_path <suffix> <suffix>...
   # Removes old $PATH members who match any of the suffixes and then adds them
@@ -70,7 +70,7 @@ function __fx_env_main() {
   # Add tools to path, removing prior tools directory if any. This also
   # matches the Zircon tools directory added by zset, so add it back too.
   function fx-update-path {
-    local rust_dir="$(source "${FUCHSIA_DIR}/tools/devshell/lib/platform.sh" && echo -n "${PREBUILT_RUST_DIR}/bin")"
+    local rust_dir="$(source "${FUCHSIA_DIR}/rooibok/tools/devshell/lib/platform.sh" && echo -n "${PREBUILT_RUST_DIR}/bin")"
     __update_path \
       .jiri_root/bin \
       scripts/git \
@@ -86,7 +86,7 @@ function __fx_env_main() {
       # from the config file, which can change without updating this shell's
       # environment.
       (
-        source "${FUCHSIA_DIR}/tools/devshell/lib/vars.sh"
+        source "${FUCHSIA_DIR}/rooibok/tools/devshell/lib/vars.sh"
         if fx-build-dir-if-present; then
           echo "${FUCHSIA_BUILD_DIR##*/}"
         else
@@ -200,7 +200,7 @@ function __fx_env_main() {
         # script.
         COMPREPLY=(
           $(
-            source "${FUCHSIA_DIR}/tools/devshell/lib/vars.sh"
+            source "${FUCHSIA_DIR}/rooibok/tools/devshell/lib/vars.sh"
             fx-config-read
             "${target_py}" "${1}" 2> /dev/null
           )
@@ -245,7 +245,7 @@ function __fx_env_main() {
       if [[ ${COMP_CWORD} -eq 1 ]]; then
         local files cmd
         cmd="${COMP_WORDS[1]}"
-        files=("${FUCHSIA_DIR}"/tools/devshell/"${cmd}"* "${FUCHSIA_DIR}"/tools/devshell/contrib/"${cmd}"*)
+        files=("${FUCHSIA_DIR}"/rooibok/tools/devshell/"${cmd}"* "${FUCHSIA_DIR}"/rooibok/tools/devshell/contrib/"${cmd}"*)
         if [[ -d "${fuchsia_tools_dir}" ]]; then
           files+=("${fuchsia_tools_dir}"/"${cmd}"*)
         fi

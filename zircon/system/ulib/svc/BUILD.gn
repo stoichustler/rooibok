@@ -46,7 +46,6 @@ zx_library("svc") {
     "//src/bringup/bin/critical-services/*",
 
     "//src/bringup/bin/kernel_debug_broker/*",
-    "//src/bringup/bin/paver/*",
     "//src/bringup/bin/sysinfo/*",
     "//src/bringup/bin/sysmem/*",
     "//src/connectivity/network/tun/network-tun/*",

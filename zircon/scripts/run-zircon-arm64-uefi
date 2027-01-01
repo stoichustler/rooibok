@@ -9,7 +9,7 @@
 QEMU=./prebuilt/third_party/qemu/linux-x64/bin/qemu-system-aarch64
 UEFI=/usr/share/qemu-efi-aarch64/QEMU_EFI.fd
 DIR=$(dirname $0)
-DISK=$DIR/../../out/default/obj/build/images/disk.raw
+DISK=$DIR/../../out/default/obj/rooibok/build/images/disk.raw
 
 ${QEMU} \
   -cpu max -smp 1 -m 512 \

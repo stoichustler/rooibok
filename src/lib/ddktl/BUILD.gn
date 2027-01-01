@@ -158,7 +158,7 @@ source_set("ddktl") {
     "//src/devices/board/drivers/x86:*",
     "//src/devices/board/lib/acpi:*",
     "//src/devices/bus/drivers/pci:*",
-    "//src/devices/bus/drivers/pci/test:*",
+
     "//src/devices/bus/drivers/platform:*",
     "//src/devices/bus/drivers/platform/test:*",
     "//src/devices/bus/lib/virtio:*",
@@ -277,7 +277,6 @@ source_set("ddktl") {
     "//src/devices/usb/lib/usb/tests:*",
     "//src/devices/usb/tests/usb-hci-test:*",
     "//src/diagnostics/validator/logs/ddk/log-test-driver:*",
-    "//src/firmware/drivers/usb-fastboot-function:*",
     "//src/graphics/display/lib/driver-framework-migration-utils/*",
     "//src/graphics/drivers/aml-gpu:*",
     "//src/graphics/drivers/misc/goldfish:*",

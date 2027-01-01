@@ -15,7 +15,7 @@ complete -c fx --condition "__fish_seen_subcommand_from help" -l deprecated --de
 set -l vendor_devshell_dirs $FUCHSIA_DIR/vendor/*/scripts/devshell/
 
 # Find fx subcommands and their descriptions
-find $FUCHSIA_DIR/tools/devshell/ $vendor_devshell_dirs \
+find $FUCHSIA_DIR/rooibok/tools/devshell/ $vendor_devshell_dirs \
     -maxdepth 2 -type f \( -executable -or -name '*.fx' \) \
     | xargs grep -E '^### +' \
     | while read -a -l line -d ':### '
@@ -40,7 +40,7 @@ complete -c fx --condition __fish_fx_needs_subcommand -o x -d "Print commands an
 complete -c fx --condition __fish_fx_needs_subcommand -o xx -d "Print extra logging of the fx tool itself (implies -x)"
 
 # Find fx subcommand options
-find $FUCHSIA_DIR/tools/devshell/ \
+find $FUCHSIA_DIR/rooibok/tools/devshell/ \
     -maxdepth 2 -type f \( -executable -or -name '*.fx' \) \
     | xargs grep -E '^## +-[^ ]' \
     | while read -a -l line -d ':'

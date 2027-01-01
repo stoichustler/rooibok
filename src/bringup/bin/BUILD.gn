@@ -10,6 +10,5 @@ group("tests") {
     "console-launcher:tests",
     "critical-services:tests",
     "ptysvc:tests",
-    "virtcon:tests",
   ]
 }

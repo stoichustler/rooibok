@@ -17,7 +17,7 @@ bail()
 }
 
 # pull in the standard fx shell variables
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"/../../tools/devshell/lib/vars.sh || exit $?
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"/../../rooibok/tools/devshell/lib/vars.sh || exit $?
 
 # use the fx script from this tree, don't rely on PATH
 FX="$FUCHSIA_DIR/scripts/fx"

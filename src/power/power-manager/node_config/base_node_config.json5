@@ -1,6 +1,0 @@
-[
-    {
-        type: "SystemShutdownHandler",
-        name: "sys_shutdown",
-    },
-]

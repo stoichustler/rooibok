@@ -92,8 +92,8 @@ _fx() {
   # each file is read to find the description line (starts with "### ").
   local -a commands lines
   local -a command_dirs=(
-    "${fuchsia_dir}/tools/devshell"
-    "${fuchsia_dir}/tools/devshell/contrib"
+    "${fuchsia_dir}/rooibok/tools/devshell"
+    "${fuchsia_dir}/rooibok/tools/devshell/contrib"
     ${fuchsia_dir}/vendor/*/scripts/devshell(/N)
   )
   local desc command dir

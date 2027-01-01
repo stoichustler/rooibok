@@ -15,7 +15,6 @@ group("tests") {
     "register-state:tests",
     "restricted-mode-shared:tests",
     "status:tests",
-    "stress-tests:tests",
     "vmo:tests",
   ]
 }

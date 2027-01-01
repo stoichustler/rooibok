@@ -83,8 +83,5 @@ test("power-test") {
 fuchsia_unittest_package("power-test-pkg") {
   package_name = "power-tests"
 
-  deps = [
-    ":power-test",
-    "//src/power/broker:component",
-  ]
+  deps = [ ":power-test" ]
 }

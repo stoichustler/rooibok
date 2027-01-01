@@ -146,7 +146,7 @@ static_library("ddk") {
     "//src/devices/board/lib/acpi:*",
     "//src/devices/board/lib/smbios:*",
     "//src/devices/bus/drivers/pci:*",
-    "//src/devices/bus/drivers/pci/test:*",
+
     "//src/devices/bus/drivers/platform:*",
     "//src/devices/bus/drivers/platform/test:*",
     "//src/devices/bus/lib/platform-bus-composites:*",
@@ -269,7 +269,6 @@ static_library("ddk") {
     "//src/devices/usb/testing/usb-virtual-bus-launcher:*",
     "//src/devices/usb/tests/usb-hci-test:*",
     "//src/diagnostics/validator/logs/ddk/log-test-driver:*",
-    "//src/firmware/drivers/usb-fastboot-function:*",
     "//src/graphics/display/lib/driver-framework-migration-utils/*",
     "//src/graphics/drivers/aml-gpu:*",
     "//src/graphics/drivers/misc/goldfish:*",

@@ -13,7 +13,7 @@ set -eo pipefail
 # Determine paths for this script and its directory, and set $FUCHSIA_DIR.
 readonly FULL_PATH="${BASH_SOURCE[0]}"
 readonly SCRIPT_DIR="$(cd "$(dirname "${FULL_PATH}")" >/dev/null 2>&1 && pwd)"
-source "${SCRIPT_DIR}/../../../../../tools/devshell/lib/vars.sh"
+source "${SCRIPT_DIR}/../../../../../rooibok/tools/devshell/lib/vars.sh"
 
 readonly BINDGEN="${PREBUILT_RUST_BINDGEN_DIR}/bindgen"
 readonly ZEROCOPY_SYMS_REGEX="BlockFifo(Command|Request|Response)"

@@ -1,6 +1,6 @@
 # BOARD=qemu — QEMU virt arm64.
 
-BOARD_GNI := //boards/rooibok-qemu-arm64.gni
+BOARD_GNI := //rooibok/qemu.gni
 BOARD_IS_EMU := 1
 
 FIT_KERNEL_LOAD := 0x40200000

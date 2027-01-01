@@ -99,7 +99,7 @@ shared_library("driver") {
     "//src/devices/board/drivers/vim3:*",
     "//src/devices/board/drivers/x86:*",
     "//src/devices/bus/drivers/pci:*",
-    "//src/devices/bus/drivers/pci/test:*",
+
     "//src/devices/bus/drivers/platform:*",
     "//src/devices/bus/drivers/platform/test:*",
     "//src/devices/bus/lib/virtio:*",
@@ -217,7 +217,6 @@ shared_library("driver") {
     "//src/devices/usb/lib/usb/tests:*",
     "//src/devices/usb/tests/usb-hci-test:*",
     "//src/diagnostics/validator/logs/ddk/log-test-driver:*",
-    "//src/firmware/drivers/usb-fastboot-function:*",
     "//src/graphics/drivers/aml-gpu:*",
     "//src/graphics/drivers/misc/goldfish_address_space:*",
     "//src/graphics/drivers/misc/goldfish_control:*",
