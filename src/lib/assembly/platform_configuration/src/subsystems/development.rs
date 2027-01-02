@@ -187,7 +187,11 @@ impl DefineSubsystemConfiguration<DevelopmentSupportConfig> for DevelopmentConfi
 
         if config.enable_userboot_next_component_manager {
             context.ensure_build_type(&[BuildType::Eng], "userboot.next")?;
-            builder.kernel_arg(KernelArg::UserbootNext("bin/component_manager+--boot".to_string()));
+            builder.kernel_arg(KernelArg::UserbootNext(if cfg!(rooibok) {
+                "libexec/component_manager+--boot".to_string()
+            } else {
+                "bin/component_manager+--boot".to_string()
+            }));
         }
 
         Ok(())

@@ -7,12 +7,17 @@
 
 import("//build/zbi/kernel_cmdline.gni")
 import("//bundles/assembly_input_groups/assembly_input_groups.gni")
+import("//rooibok/rooibok_aibs.gni")
 
 # When setting 'userboot.test.next', 'userboot.next' must be set explicitly, to differentiate
 # between running a test, booting or both.
 kernel_cmdline("userboot.next-component-manager") {
   visibility = [ ":*" ]
-  args = [ "userboot.next=bin/component_manager+--boot" ]
+  if (rooibok_headless_virt) {
+    args = [ "userboot.next=libexec/component_manager+--boot" ]
+  } else {
+    args = [ "userboot.next=bin/component_manager+--boot" ]
+  }
 }
 
 assembly_input_groups("bootstrap") {

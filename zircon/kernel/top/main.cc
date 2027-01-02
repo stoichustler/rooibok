@@ -149,7 +149,7 @@ void lk_main(PhysHandoff* handoff) {
 
   // At this point, the kernel command line and serial are set up.
 
-  dprintf(INFO, "\nwelcome to Rooibok\n\n");
+  dprintf(INFO, "\nwelcome to rooibok\n\n");
 
   // Perform any additional arch and platform-specific set up that needs to be done
   // before virtual memory or the heap are set up.

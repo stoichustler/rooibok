@@ -14,9 +14,14 @@ group("tests") {
   deps = [ ":package" ]
 }
 
+config("rooibok") {
+  rustflags = [ "--cfg=rooibok" ]
+}
+
 rustc_test("bin") {
   edition = "2024"
   name = "bootfs"
+  configs += [ ":rooibok" ]
 
   deps = [
     "//sdk/fidl/fuchsia.io:fuchsia.io_rust",

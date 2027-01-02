@@ -304,7 +304,6 @@ assembly_input_bundle("usb_ums_function") {
 #
 assembly_input_bundle("embeddable_userdebug") {
   bootfs_files_labels = [
-    "//src/bringup/bin/debuglog:bootfs",
     "//src/bringup/bin/dlog:bootfs",
     "//src/bringup/bin/kdmips:bootfs",
 
@@ -324,9 +323,11 @@ assembly_input_bundle("bootstrap_userdebug") {
 assembly_input_bundle("embeddable_eng") {
   if (rooibok_headless_virt) {
     bootfs_files_labels = [
+      "//src/rooibok/bin/part:bootfs",
       "//src/rooibok/bin/sbase:bootfs",
       "//src/rooibok/bin/guest:bootfs",
       "//src/rooibok/bin/aibox:bootfs",
+      "//src/sys/bin/psutils:bootfs",
     ]
   }
 }

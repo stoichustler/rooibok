@@ -26,7 +26,11 @@ constexpr std::string_view kNextIsTestOpt = "userboot.next-is-test";
 // sometimes generate a writable data section. While such sections are
 // prohibited, we apply the default within ParseCmdline() below and keep this
 // value as a char array.
+#ifdef __ROOIBOK__
+constexpr const char kNextDefault[] = "libexec/component_manager+--boot";
+#else
 constexpr const char kNextDefault[] = "bin/component_manager+--boot";
+#endif
 
 struct KeyAndValue {
   std::string_view key, value;

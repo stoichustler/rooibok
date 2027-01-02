@@ -16,6 +16,7 @@ import("//build/testing/environments.gni")
 import("//build/toolchain/concurrent_jobs.gni")
 import("//build/tools/json_merge/json_merge.gni")
 import("//tools/fidl/measure-tape/measure_tape.gni")
+import("//rooibok/rooibok_aibs.gni")
 
 _component_manager_bin = {
   with_unit_tests = true
@@ -477,8 +478,20 @@ group("hermetic_tests") {
   ]
 }
 
+if (rooibok_headless_virt) {
+  renamed_binary("renamed_bin") {
+    dest = "libexec/component_manager"
+    source = "$root_out_dir/component_manager"
+    source_deps = [ ":bin" ]
+  }
+}
+
 bootfs_files_for_assembly("bootfs") {
-  deps = [ ":bin" ]
+  if (rooibok_headless_virt) {
+    deps = [ ":renamed_bin" ]
+  } else {
+    deps = [ ":bin" ]
+  }
 }
 
 renamed_binary("renamed_bin_with_tracing") {

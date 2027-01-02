@@ -119,9 +119,17 @@ class DLog {
       return 0;
     }
 
+#ifdef __ROOIBOK__
+    int res = snprintf(target.data(), target.size(),
+                       "[%05d.%03d][%u] %05" PRIu64 ":%05" PRIu64 "> ",
+                       static_cast<int>(hdr.timestamp / ZX_SEC(1)),
+                       static_cast<int>((hdr.timestamp / ZX_MSEC(1)) % 1000ULL), hdr.flags, hdr.pid,
+                       hdr.tid);
+#else
     int res = snprintf(target.data(), target.size(), "[%05d.%03d] %05" PRIu64 ":%05" PRIu64 "> ",
                        static_cast<int>(hdr.timestamp / ZX_SEC(1)),
                        static_cast<int>((hdr.timestamp / ZX_MSEC(1)) % 1000ULL), hdr.pid, hdr.tid);
+#endif
     size_t ret = (res < 0) ? 0 : static_cast<size_t>(res);
 
     return (target.data() == nullptr) ? ret : ktl::min(target.size(), ret);

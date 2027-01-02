@@ -73,7 +73,6 @@ static char *pending_line;
 static size_t pending_line_index;
 static size_t pending_line_length;
 #ifdef __ROOIBOK__
-static int defer_prompt = 1;
 static int banner_printed;
 #endif
 #endif
@@ -89,43 +88,13 @@ STATIC void
 rooibok_banner(void)
 {
 	out1str(
+		"\n"
 		"               _ _         _   \n"
 		"  _ _ ___  ___(_) |__  ___| |__\n"
 		" | '_/ _ \\/ _ \\ | '_ \\/ _ \\ / /\n"
-		" |_| \\___/\\___/_|_.__/\\___/_\\_\\\n"
+		" |_| \\___/\\___/_|_.__/\\___/_\\_\\ MICROKERNEL\n"
 		"                               \n");
 	flushout(out1);
-}
-
-/* After a command, wait for Enter before linenoise redraws PS1. */
-static void wait_for_enter(void)
-{
-	char ch;
-	ssize_t n;
-
-	for (;;) {
-		n = read(0, &ch, 1);
-		if (n < 0) {
-			if (errno == EINTR)
-				continue;
-			return;
-		}
-		if (n == 0)
-			return;
-		if (ch == '\n' || ch == '\r') {
-			if (ch == '\r') {
-				int flags = fcntl(0, F_GETFL, 0);
-				if (flags >= 0) {
-					fcntl(0, F_SETFL, flags | O_NONBLOCK);
-					n = read(0, &ch, 1);
-					fcntl(0, F_SETFL, flags);
-					(void)n;
-				}
-			}
-			write(1, "\n", 1);
-			return;
-		}
-	}
 }
 #endif
 #endif
@@ -209,23 +178,15 @@ retry:
 			// or it will be clobbered.
 			prompt = savestr(getprompt(NULL));
 #ifdef __ROOIBOK__
-			if (defer_prompt && whichprompt == 1) {
-				wait_for_enter();
-				defer_prompt = 0;
-				if (!banner_printed) {
-					rooibok_banner();
-					banner_printed = 1;
-				}
+			if (!banner_printed) {
+				rooibok_banner();
+				banner_printed = 1;
 			}
 #endif
 			pending_line = linenoise(prompt);
 			if (pending_line) {
 				pending_line_index = 0u;
 				pending_line_length = strlen(pending_line);
-#ifdef __ROOIBOK__
-				if (pending_line_length > 0)
-					defer_prompt = 1;
-#endif
 				pending_line[pending_line_length] = '\n';
 				pending_line_length += 1;
 			}

@@ -11,6 +11,7 @@ source_set("crashsvc") {
     "exception_handler.cc",
     "logging.cc",
   ]
+  defines = [ "__ROOIBOK__" ]
 
   deps = [
     "//sdk/fidl/fuchsia.exception:fuchsia.exception_cpp",

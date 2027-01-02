@@ -133,7 +133,11 @@ void HandOffException(async_dispatcher_t* dispatcher, zx::exception exception,
   // DO NOT REMOVE: exceptions.cm has a synchronous dependency on component_manager. Removing this
   // may cause component_manager crashes to become unrecoverable and the device stuck in a bad
   // state.
+#ifdef __ROOIBOK__
+  if (process_name == "libexec/component_manager") {
+#else
   if (process_name == "bin/component_manager") {
+#endif
     LogError(
         "cannot handle exception for a process that is a necessary dependency of the process "
         "serving fuchsia.exception.Handler",

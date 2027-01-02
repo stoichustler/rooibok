@@ -16,6 +16,9 @@ const KERNEL_VDSO_DIRECTORY: &str = "/boot/kernel/vdso";
 const BOOTFS_READONLY_FILES: &[&str] = &["/boot/config/component_manager"];
 const BOOTFS_DATA_DIRECTORY: &str = "/boot/data";
 const BOOTFS_EXECUTABLE_LIB_FILES: &[&str] = &["ld.so.1"];
+#[cfg(rooibok)]
+const BOOTFS_EXECUTABLE_NON_LIB_FILES: &[&str] = &["/boot/libexec/component_manager"];
+#[cfg(not(rooibok))]
 const BOOTFS_EXECUTABLE_NON_LIB_FILES: &[&str] = &["/boot/bin/component_manager"];
 
 #[fuchsia::test]

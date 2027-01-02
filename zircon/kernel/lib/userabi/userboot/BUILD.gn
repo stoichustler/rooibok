@@ -39,7 +39,10 @@ kernel_elf_binary("userboot.executable") {
     "util.cc",
     "zbi.cc",
   ]
-  defines = [ "BOOT_TEST_SUCCESS_STRING=\"$boot_test_success_string\"" ]
+  defines = [
+    "BOOT_TEST_SUCCESS_STRING=\"$boot_test_success_string\"",
+    "__ROOIBOK__",
+  ]
 
   ldflags = [ "-Wl,-z,stack-size=0x40000" ]
   deps = [

@@ -4,6 +4,9 @@
 // license that can be found in the LICENSE file or at
 // https://opensource.org/licenses/MIT
 
+#ifdef __ROOIBOK__
+#include <arch/mp.h>
+#endif
 #include <lib/debuglog.h>
 #include <lib/kconcurrent/chainlock_transaction.h>
 #include <lib/unittest/unittest.h>
@@ -56,7 +59,11 @@ struct DebuglogTests {
     memcpy(&header, log->data_, sizeof(header));
 
     EXPECT_EQ(DEBUGLOG_WARNING, header.severity);
+#ifdef __ROOIBOK__
+    EXPECT_EQ(static_cast<uint8_t>(arch_curr_cpu_num()), header.flags);
+#else
     EXPECT_EQ(0, header.flags);
+#endif
     EXPECT_EQ(ZX_KOID_INVALID, header.pid);
     EXPECT_NE(ZX_KOID_INVALID, header.tid);
     ASSERT_EQ(12, header.datalen);
@@ -105,7 +112,11 @@ struct DebuglogTests {
     memcpy(&header, log->data_ + pad, sizeof(header));
 
     EXPECT_EQ(DEBUGLOG_WARNING, header.severity);
+#ifdef __ROOIBOK__
+    EXPECT_EQ(static_cast<uint8_t>(arch_curr_cpu_num()), header.flags);
+#else
     EXPECT_EQ(0, header.flags);
+#endif
     EXPECT_EQ(ZX_KOID_INVALID, header.pid);
     EXPECT_NE(ZX_KOID_INVALID, header.tid);
     ASSERT_EQ(sizeof(msg), header.datalen);

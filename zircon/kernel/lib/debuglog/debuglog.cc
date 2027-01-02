@@ -4,6 +4,9 @@
 // license that can be found in the LICENSE file or at
 // https://opensource.org/licenses/MIT
 
+#ifdef __ROOIBOK__
+#include <arch/mp.h>
+#endif
 #include <lib/crashlog.h>
 #include <lib/debuglog.h>
 #include <lib/fit/defer.h>
@@ -190,7 +193,11 @@ zx_status_t DLog::Write(uint32_t severity, uint32_t flags, ktl::string_view str)
   hdr.preamble = static_cast<uint32_t>(DLOG_HDR_SET(wiresize, sizeof(dlog_header) + len));
   hdr.datalen = static_cast<uint16_t>(len);
   hdr.severity = static_cast<uint8_t>(severity);
+#ifdef __ROOIBOK__
+  hdr.flags = static_cast<uint8_t>(arch_curr_cpu_num());
+#else
   hdr.flags = static_cast<uint8_t>(flags);
+#endif
   hdr.timestamp = current_boot_time();
   Thread* t = Thread::Current::Get();
   if (t) {
@@ -357,7 +364,15 @@ size_t DLog::RenderToCrashlogLocked(ktl::span<char> target_span) const {
   return target.used_region().size();
 }
 
-void DLog::OutputLogMessage(ktl::string_view log) { dlog_serial_write(log); }
+void DLog::OutputLogMessage(ktl::string_view log) {
+#ifdef __ROOIBOK__
+  dlog_serial_write("\r");
+#endif
+  dlog_serial_write(log);
+#ifdef __ROOIBOK__
+  dlog_serial_write("κ ");
+#endif
+}
 
 // The debuglog notifier thread observes when the debuglog is
 // written and calls the notify callback on any readers that

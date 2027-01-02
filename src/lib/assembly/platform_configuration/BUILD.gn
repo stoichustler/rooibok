@@ -6,6 +6,10 @@ import("//build/rust/rustc_library.gni")
 
 assert(is_host, "Assembly libraries are host-only")
 
+config("rooibok") {
+  rustflags = [ "--cfg=rooibok" ]
+}
+
 rustc_library("platform_configuration") {
   edition = "2021"
   name = "assembly_platform_configuration"
@@ -89,5 +93,8 @@ rustc_library("platform_configuration") {
     "//src/lib/utf8_path",
     "//third_party/rust_crates:tempfile",
   ]
-  configs += [ "//build/config/rust/lints:clippy_warn_all" ]
+  configs += [
+    ":rooibok",
+    "//build/config/rust/lints:clippy_warn_all",
+  ]
 }

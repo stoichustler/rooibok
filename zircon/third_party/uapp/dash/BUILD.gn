@@ -166,6 +166,7 @@ config("config") {
   cflags = [
     "-include",
     rebase_path("config.h", root_build_dir),
+    "-Wno-newline-eof",
   ]
 
   cflags_c = [
